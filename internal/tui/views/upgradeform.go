@@ -13,6 +13,23 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
+// Focus index layout for the upgrade form.
+//
+//	0 version        (input 0)
+//	1 customImage    (input 1)
+//	2 agentImage     (input 2)
+//	3 replicas       (input 3)
+//	4 auditLog       (select)
+//	5 auditLogLevel  (input 4)
+//	6 imageTag       (input 5)
+//	7 debug          (select)
+//	8 submit
+const upgradeMaxFocus = 8
+
+// focusToInput maps a focusIndex to the text-input slot it drives. Focus indices
+// not present here are selects (4, 7) or the submit button (8).
+var focusToInput = map[int]int{0: 0, 1: 1, 2: 2, 3: 3, 5: 4, 6: 5}
+
 // UpgradeFormModel is the TUI form for upgrading Rancher on an existing cluster.
 type UpgradeFormModel struct {
 	width       int
@@ -20,7 +37,6 @@ type UpgradeFormModel struct {
 	clusterName string
 	cluster     *config.ClusterConfig
 
-	// Form fields: 0=version, 1=replicas, 2=auditLogLevel, 3=imageTag (text inputs)
 	inputs     []textinput.Model
 	focusIndex int
 
@@ -34,32 +50,44 @@ func NewUpgradeFormModel() UpgradeFormModel {
 	m := UpgradeFormModel{
 		width:  80,
 		height: 20,
-		inputs: make([]textinput.Model, 4),
+		inputs: make([]textinput.Model, 6),
 	}
 
-	// Target Version
+	// 0: Target Version (drives the Helm chart --version)
 	m.inputs[0] = textinput.New()
-	m.inputs[0].Placeholder = "2.11.7"
+	m.inputs[0].Placeholder = "2.15.4"
 	m.inputs[0].CharLimit = 20
-	m.inputs[0].Width = 30
+	m.inputs[0].Width = 40
 
-	// Replicas
+	// 1: Custom Image (full ref; overrides Prime/latest image when set)
 	m.inputs[1] = textinput.New()
-	m.inputs[1].Placeholder = "1"
-	m.inputs[1].CharLimit = 2
-	m.inputs[1].Width = 10
+	m.inputs[1].Placeholder = "e.g. ghcr.io/you/rancher:fix-tag (blank = Prime/latest)"
+	m.inputs[1].CharLimit = 200
+	m.inputs[1].Width = 60
 
-	// Audit Log Level
+	// 2: Agent Image (optional; blank = derived from Custom Image)
 	m.inputs[2] = textinput.New()
-	m.inputs[2].Placeholder = "1"
-	m.inputs[2].CharLimit = 1
-	m.inputs[2].Width = 10
+	m.inputs[2].Placeholder = "blank = auto (rancher -> rancher-agent)"
+	m.inputs[2].CharLimit = 200
+	m.inputs[2].Width = 60
 
-	// Image Tag (hotfix)
+	// 3: Replicas
 	m.inputs[3] = textinput.New()
-	m.inputs[3].Placeholder = "e.g. v0.0.0-hotfix-abc123.1"
-	m.inputs[3].CharLimit = 60
-	m.inputs[3].Width = 50
+	m.inputs[3].Placeholder = "1"
+	m.inputs[3].CharLimit = 2
+	m.inputs[3].Width = 10
+
+	// 4: Audit Log Level
+	m.inputs[4] = textinput.New()
+	m.inputs[4].Placeholder = "1"
+	m.inputs[4].CharLimit = 1
+	m.inputs[4].Width = 10
+
+	// 5: Image Tag (hotfix tag for the Prime/latest image; ignored when Custom Image is set)
+	m.inputs[5] = textinput.New()
+	m.inputs[5].Placeholder = "e.g. v0.0.0-hotfix-abc123.1"
+	m.inputs[5].CharLimit = 60
+	m.inputs[5].Width = 50
 
 	return m
 }
@@ -105,18 +133,18 @@ func (m UpgradeFormModel) Update(msg tea.Msg) (UpgradeFormModel, tea.Cmd) {
 
 		case "left", "right":
 			// Toggle select fields
-			if m.focusIndex == 2 {
+			if m.focusIndex == 4 {
 				m.auditLogEnabled = !m.auditLogEnabled
 				return m, nil
 			}
-			if m.focusIndex == 5 {
+			if m.focusIndex == 7 {
 				m.debugEnabled = !m.debugEnabled
 				return m, nil
 			}
 
 		case "tab", "down":
 			m.focusIndex++
-			if m.focusIndex > 6 { // 0=version, 1=replicas, 2=auditLogSelect, 3=auditLogLevel, 4=imageTag, 5=debugSelect, 6=submit
+			if m.focusIndex > upgradeMaxFocus {
 				m.focusIndex = 0
 			}
 			return m, m.updateFocus()
@@ -124,18 +152,18 @@ func (m UpgradeFormModel) Update(msg tea.Msg) (UpgradeFormModel, tea.Cmd) {
 		case "shift+tab", "up":
 			m.focusIndex--
 			if m.focusIndex < 0 {
-				m.focusIndex = 6
+				m.focusIndex = upgradeMaxFocus
 			}
 			return m, m.updateFocus()
 
 		case "enter":
-			if m.focusIndex == 6 {
+			if m.focusIndex == upgradeMaxFocus {
 				// Submit
 				return m, m.startUpgrade()
 			}
 			// Move to next field
 			m.focusIndex++
-			if m.focusIndex > 6 {
+			if m.focusIndex > upgradeMaxFocus {
 				m.focusIndex = 0
 			}
 			return m, m.updateFocus()
@@ -149,13 +177,15 @@ func (m UpgradeFormModel) Update(msg tea.Msg) (UpgradeFormModel, tea.Cmd) {
 		}
 		m.cluster = msg.cluster
 		m.inputs[0].SetValue(msg.cluster.Rancher.Version)
-		m.inputs[1].SetValue("1")
-		m.inputs[2].SetValue("1")
+		m.inputs[1].SetValue("") // custom image: opt-in each upgrade
+		m.inputs[2].SetValue("") // agent image: opt-in
+		m.inputs[3].SetValue("1")
+		m.inputs[4].SetValue("1")
 		m.auditLogEnabled = msg.cluster.Rancher.AuditLog
 		if msg.cluster.Rancher.AuditLogLevel > 0 {
-			m.inputs[2].SetValue(fmt.Sprintf("%d", msg.cluster.Rancher.AuditLogLevel))
+			m.inputs[4].SetValue(fmt.Sprintf("%d", msg.cluster.Rancher.AuditLogLevel))
 		}
-		m.inputs[3].SetValue(msg.cluster.Rancher.ImageTag)
+		m.inputs[5].SetValue(msg.cluster.Rancher.ImageTag)
 		m.debugEnabled = msg.cluster.Rancher.Debug
 		m.inputs[0].Focus()
 		return m, nil
@@ -188,94 +218,65 @@ func (m UpgradeFormModel) View() string {
 	}
 
 	title := titleStyle.Render(fmt.Sprintf("Upgrade Rancher%s: %s", primeLabel, m.clusterName))
-
 	form := title + "\n\n"
 
-	// Field 0: Target Version
-	label := labelStyle.Render("Target Version:")
-	if m.focusIndex == 0 {
-		form += lipgloss.NewStyle().Foreground(lipgloss.Color("205")).Render("▶ ") + label + " " + m.inputs[0].View() + "\n"
-	} else {
-		form += "  " + label + " " + m.inputs[0].View() + "\n"
+	// textField renders a label + the given text input at focusIndex fi.
+	textField := func(fi int, labelText string, input textinput.Model) string {
+		label := labelStyle.Render(labelText)
+		if m.focusIndex == fi {
+			return lipgloss.NewStyle().Foreground(lipgloss.Color("205")).Render("▶ ") + label + " " + input.View() + "\n"
+		}
+		return "  " + label + " " + input.View() + "\n"
 	}
 
-	// Field 1: Replicas
-	label = labelStyle.Render("Replicas:")
-	if m.focusIndex == 1 {
-		form += lipgloss.NewStyle().Foreground(lipgloss.Color("205")).Render("▶ ") + label + " " + m.inputs[1].View() + "\n"
-	} else {
-		form += "  " + label + " " + m.inputs[1].View() + "\n"
+	// selectField renders a label + a Yes/No toggle at focusIndex fi.
+	selectField := func(fi int, labelText string, on bool) string {
+		label := labelStyle.Render(labelText)
+		val := "No"
+		if on {
+			val = "Yes"
+		}
+		if m.focusIndex == fi {
+			s := lipgloss.NewStyle().Foreground(lipgloss.Color("205")).Render("▶ ") + label + " "
+			s += lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("86")).Render(val)
+			return s + lipgloss.NewStyle().Faint(true).Render(" ◀ ▶") + "\n"
+		}
+		return "  " + label + " " + val + "\n"
 	}
 
-	// Field 2: Audit Log (select)
-	label = labelStyle.Render("Audit Log:")
-	auditValue := "No"
-	if m.auditLogEnabled {
-		auditValue = "Yes"
-	}
-	if m.focusIndex == 2 {
-		form += lipgloss.NewStyle().Foreground(lipgloss.Color("205")).Render("▶ ") + label + " "
-		form += lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("86")).Render(auditValue)
-		form += lipgloss.NewStyle().Faint(true).Render(" ◀ ▶") + "\n"
-	} else {
-		form += "  " + label + " " + auditValue + "\n"
-	}
-
-	// Field 3: Audit Log Level
-	label = labelStyle.Render("Audit Log Level:")
-	if m.focusIndex == 3 {
-		form += lipgloss.NewStyle().Foreground(lipgloss.Color("205")).Render("▶ ") + label + " " + m.inputs[2].View() + "\n"
-	} else {
-		form += "  " + label + " " + m.inputs[2].View() + "\n"
-	}
-
-	// Field 4: Image Tag (hotfix)
-	label = labelStyle.Render("Image Tag (hotfix):")
-	if m.focusIndex == 4 {
-		form += lipgloss.NewStyle().Foreground(lipgloss.Color("205")).Render("▶ ") + label + " " + m.inputs[3].View() + "\n"
-	} else {
-		form += "  " + label + " " + m.inputs[3].View() + "\n"
-	}
-
-	// Field 5: Debug Mode (select)
-	label = labelStyle.Render("Debug Mode:")
-	debugValue := "No"
-	if m.debugEnabled {
-		debugValue = "Yes"
-	}
-	if m.focusIndex == 5 {
-		form += lipgloss.NewStyle().Foreground(lipgloss.Color("205")).Render("▶ ") + label + " "
-		form += lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("86")).Render(debugValue)
-		form += lipgloss.NewStyle().Faint(true).Render(" ◀ ▶") + "\n"
-	} else {
-		form += "  " + label + " " + debugValue + "\n"
-	}
+	form += textField(0, "Target Version:", m.inputs[0])
+	form += textField(1, "Custom Image:", m.inputs[1])
+	form += textField(2, "Agent Image:", m.inputs[2])
+	form += textField(3, "Replicas:", m.inputs[3])
+	form += selectField(4, "Audit Log:", m.auditLogEnabled)
+	form += textField(5, "Audit Log Level:", m.inputs[4])
+	form += textField(6, "Image Tag (hotfix):", m.inputs[5])
+	form += selectField(7, "Debug Mode:", m.debugEnabled)
 
 	// Apply button
-	if m.focusIndex == 6 {
+	if m.focusIndex == upgradeMaxFocus {
 		form += "\n" + lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("205")).Render("▶ [ Apply ]") + "\n"
 	} else {
 		form += "\n" + lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render("  [ Apply ]") + "\n"
 	}
 
+	hint := "Custom Image overrides the Prime/latest image (tag parsed from the ref); Agent Image blank = auto."
+	form += "\n" + lipgloss.NewStyle().Faint(true).Render(hint)
 	form += "\n" + lipgloss.NewStyle().Faint(true).Render("enter: next/apply • shift+tab/↑: prev • ◀/▶: toggle • esc: cancel")
 
 	return lipgloss.NewStyle().Padding(2, 4).Render(form)
 }
 
 func (m *UpgradeFormModel) updateFocus() tea.Cmd {
-	// Text inputs are at focus indices 0, 1, 3, 4. Index 2 is auditLogSelect, 5 is debugSelect, 6 is submit.
-	inputMap := map[int]int{0: 0, 1: 1, 3: 2, 4: 3} // focusIndex → input index
-
-	for fi, ii := range inputMap {
+	for fi, ii := range focusToInput {
 		if m.focusIndex == fi {
 			m.inputs[ii].Focus()
 		} else {
 			m.inputs[ii].Blur()
 		}
 	}
-	// Blur all if on a select or submit
-	if m.focusIndex == 2 || m.focusIndex == 5 || m.focusIndex == 6 {
+	// Blur all when on a select or the submit button.
+	if _, isInput := focusToInput[m.focusIndex]; !isInput {
 		for i := range m.inputs {
 			m.inputs[i].Blur()
 		}
@@ -284,9 +285,7 @@ func (m *UpgradeFormModel) updateFocus() tea.Cmd {
 }
 
 func (m *UpgradeFormModel) updateInputs(msg tea.Msg) tea.Cmd {
-	// Only update the focused text input
-	inputMap := map[int]int{0: 0, 1: 1, 3: 2, 4: 3}
-	if ii, ok := inputMap[m.focusIndex]; ok {
+	if ii, ok := focusToInput[m.focusIndex]; ok {
 		var cmd tea.Cmd
 		m.inputs[ii], cmd = m.inputs[ii].Update(msg)
 		return cmd
@@ -297,11 +296,13 @@ func (m *UpgradeFormModel) updateInputs(msg tea.Msg) tea.Cmd {
 func (m UpgradeFormModel) startUpgrade() tea.Cmd {
 	clusterName := m.clusterName
 	targetVersion := m.inputs[0].Value()
-	replicasStr := m.inputs[1].Value()
+	customImage := m.inputs[1].Value()
+	agentImage := m.inputs[2].Value()
+	replicasStr := m.inputs[3].Value()
 	auditLog := m.auditLogEnabled
 	auditLogLevel := 1
-	fmt.Sscanf(m.inputs[2].Value(), "%d", &auditLogLevel)
-	imageTag := m.inputs[3].Value()
+	fmt.Sscanf(m.inputs[4].Value(), "%d", &auditLogLevel)
+	imageTag := m.inputs[5].Value()
 	debug := m.debugEnabled
 
 	replicas := 1
@@ -338,7 +339,7 @@ func (m UpgradeFormModel) startUpgrade() tea.Cmd {
 		if cluster.Kubernetes.Distribution == "docker" {
 			// Docker Rancher on cloud: SSH in and run docker stop/rm/run
 			go runDockerUpgrade(clusterName, initIP, cluster.SSH.PrivateKeyPath, cluster.SSH.User,
-				targetVersion, cluster.Rancher.Prime, cluster.Rancher.BootstrapPassword, imageTag, debug)
+				targetVersion, cluster.Rancher.Prime, cluster.Rancher.BootstrapPassword, imageTag, customImage, agentImage, debug)
 		} else {
 			// K8s cluster: upgrade via Ansible/Helm
 			go runUpgrade(clusterName, upgrade.UpgradeConfig{
@@ -356,6 +357,8 @@ func (m UpgradeFormModel) startUpgrade() tea.Cmd {
 				AuditLogLevel:     auditLogLevel,
 				ImageTag:          imageTag,
 				Debug:             debug,
+				CustomImage:       customImage,
+				AgentImage:        agentImage,
 			})
 		}
 
@@ -378,6 +381,9 @@ func runUpgrade(clusterName string, cfg upgrade.UpgradeConfig) {
 
 	writeLog(fmt.Sprintf("=== Starting Rancher upgrade for cluster: %s ===", clusterName))
 	writeLog(fmt.Sprintf("Target version: %s, Prime: %v", cfg.RancherVersion, cfg.Prime))
+	if cfg.CustomImage != "" {
+		writeLog(fmt.Sprintf("Custom image: %s (agent: %s)", cfg.CustomImage, cfg.AgentImage))
+	}
 
 	runner := upgrade.NewRunner(cfg)
 	if err := runner.Run(logFile); err != nil {
@@ -413,7 +419,7 @@ func runUpgrade(clusterName string, cfg upgrade.UpgradeConfig) {
 
 // runDockerUpgrade handles Rancher upgrade for Docker-based clusters on cloud.
 // It SSHs into the remote host and runs docker stop/rm/run with the new version.
-func runDockerUpgrade(clusterName, initIP, sshKeyPath, sshUser, targetVersion string, prime bool, bootstrapPassword, imageTag string, debug bool) {
+func runDockerUpgrade(clusterName, initIP, sshKeyPath, sshUser, targetVersion string, prime bool, bootstrapPassword, imageTag, customImage, agentImage string, debug bool) {
 	logPath := fmt.Sprintf("logs/%s-upgrade.log", clusterName)
 	os.MkdirAll("logs", 0755)
 	logFile, _ := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
@@ -425,16 +431,21 @@ func runDockerUpgrade(clusterName, initIP, sshKeyPath, sshUser, targetVersion st
 		}
 	}
 
-	// Build the new image reference
-	image := "rancher/rancher"
-	if prime {
-		image = "registry.suse.com/rancher/rancher"
+	// Build the new image reference. A Custom Image overrides everything.
+	fullImage := ""
+	if customImage != "" {
+		fullImage = customImage
+	} else {
+		image := "rancher/rancher"
+		if prime {
+			image = "registry.suse.com/rancher/rancher"
+		}
+		tag := "v" + targetVersion
+		if imageTag != "" {
+			tag = imageTag
+		}
+		fullImage = image + ":" + tag
 	}
-	tag := "v" + targetVersion
-	if imageTag != "" {
-		tag = imageTag
-	}
-	fullImage := image + ":" + tag
 
 	writeLog(fmt.Sprintf("=== Starting Docker Rancher upgrade for cluster: %s ===", clusterName))
 	writeLog(fmt.Sprintf("Target image: %s", fullImage))
@@ -450,6 +461,9 @@ func runDockerUpgrade(clusterName, initIP, sshKeyPath, sshUser, targetVersion st
 	}
 	if prime {
 		dockerCmds += " -e RANCHER_VERSION_TYPE=prime -e CATTLE_BASE_UI_BRAND=suse"
+	}
+	if customImage != "" && agentImage != "" {
+		dockerCmds += " -e CATTLE_AGENT_IMAGE=" + agentImage
 	}
 	dockerCmds += " " + fullImage
 

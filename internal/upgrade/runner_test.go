@@ -1,8 +1,11 @@
 package upgrade
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/Felipalds/rancher-tui/internal/generator"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -108,4 +111,119 @@ func TestRunner_templateData_AllFieldsMapped(t *testing.T) {
 	assert.Equal(t, cfg.Replicas, data.Replicas)
 	assert.Equal(t, cfg.AuditLog, data.AuditLog)
 	assert.Equal(t, cfg.AuditLogLevel, data.AuditLogLevel)
+}
+
+func TestSplitImageRef(t *testing.T) {
+	tests := []struct {
+		name     string
+		ref      string
+		wantRepo string
+		wantTag  string
+	}{
+		{"repo and tag", "ghcr.io/felipalds/rancher:fix-58320", "ghcr.io/felipalds/rancher", "fix-58320"},
+		{"no tag", "ghcr.io/felipalds/rancher", "ghcr.io/felipalds/rancher", ""},
+		{"registry with port", "registry:5000/rancher/rancher:v2.15.2", "registry:5000/rancher/rancher", "v2.15.2"},
+		{"empty", "", "", ""},
+		{"whitespace trimmed", "  ghcr.io/x/rancher:t  ", "ghcr.io/x/rancher", "t"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, tag := splitImageRef(tt.ref)
+			assert.Equal(t, tt.wantRepo, repo)
+			assert.Equal(t, tt.wantTag, tag)
+		})
+	}
+}
+
+func TestDeriveAgentImage(t *testing.T) {
+	tests := []struct {
+		name     string
+		ref      string
+		override string
+		want     string
+	}{
+		{"derive from rancher", "ghcr.io/felipalds/rancher:fix-58320", "", "ghcr.io/felipalds/rancher-agent:fix-58320"},
+		{"derive no tag", "ghcr.io/felipalds/rancher", "", "ghcr.io/felipalds/rancher-agent"},
+		{"explicit override wins", "ghcr.io/felipalds/rancher:t", "ghcr.io/other/agent:z", "ghcr.io/other/agent:z"},
+		{"non-rancher base suffix", "ghcr.io/x/myimage:t", "", "ghcr.io/x/myimage-agent:t"},
+		{"empty ref", "", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, deriveAgentImage(tt.ref, tt.override))
+		})
+	}
+}
+
+func TestTemplateData_CustomImage(t *testing.T) {
+	runner := NewRunner(UpgradeConfig{
+		Distribution:   "rke2",
+		RancherVersion: "2.15.4",
+		Prime:          true,
+		Replicas:       1,
+		CustomImage:    "ghcr.io/felipalds/rancher:fix-58320",
+	})
+	data := runner.templateData()
+
+	assert.True(t, data.HasCustomImage)
+	assert.Equal(t, "ghcr.io/felipalds/rancher", data.CustomImageRepo)
+	assert.Equal(t, "fix-58320", data.CustomImageTag)
+	assert.Equal(t, "ghcr.io/felipalds/rancher-agent:fix-58320", data.AgentImageRef)
+	assert.Equal(t, "rancher-prime/rancher", data.ChartRepo) // chart repo honors Prime
+}
+
+func TestTemplateData_NoCustomImage(t *testing.T) {
+	runner := NewRunner(UpgradeConfig{Distribution: "rke2", RancherVersion: "2.14.4", Prime: false})
+	data := runner.templateData()
+
+	assert.False(t, data.HasCustomImage)
+	assert.Empty(t, data.CustomImageRepo)
+	assert.Empty(t, data.AgentImageRef)
+	assert.Equal(t, "rancher-latest/rancher", data.ChartRepo)
+}
+
+func TestUpgradeTemplate_CustomImageRenders(t *testing.T) {
+	runner := NewRunner(UpgradeConfig{
+		Distribution:   "rke2",
+		RancherVersion: "2.15.4",
+		Prime:          true,
+		Replicas:       1,
+		CustomImage:    "ghcr.io/felipalds/rancher:fix-58320",
+	})
+	out := filepath.Join(t.TempDir(), "upgrade.yml")
+	err := generator.NewTemplateRenderer().Render(nil, "templates/upgrade-rancher.yml.tmpl", runner.templateData(), out)
+	assert.NoError(t, err)
+
+	b, err := os.ReadFile(out)
+	assert.NoError(t, err)
+	s := string(b)
+
+	assert.Contains(t, s, "--set rancherImage=ghcr.io/felipalds/rancher")
+	assert.Contains(t, s, "--set rancherImageTag=fix-58320")
+	assert.Contains(t, s, "--set rancherImagePullPolicy=Always")
+	assert.Contains(t, s, "CATTLE_AGENT_IMAGE")
+	assert.Contains(t, s, "ghcr.io/felipalds/rancher-agent:fix-58320")
+	assert.Contains(t, s, "rancher-prime/rancher")
+	// the custom task is gated on, and the stock prime/latest tasks gated off
+	assert.Contains(t, s, "when: true") // custom task when: {{.HasCustomImage}}
+}
+
+func TestUpgradeTemplate_NoCustomImageUnchanged(t *testing.T) {
+	runner := NewRunner(UpgradeConfig{
+		Distribution:   "rke2",
+		RancherVersion: "2.14.4",
+		Prime:          true,
+		Replicas:       1,
+	})
+	out := filepath.Join(t.TempDir(), "upgrade.yml")
+	err := generator.NewTemplateRenderer().Render(nil, "templates/upgrade-rancher.yml.tmpl", runner.templateData(), out)
+	assert.NoError(t, err)
+
+	b, err := os.ReadFile(out)
+	assert.NoError(t, err)
+	s := string(b)
+
+	assert.Contains(t, s, "registry.suse.com/rancher/rancher")
+	assert.NotContains(t, s, "ghcr.io")
+	assert.NotContains(t, s, "CATTLE_AGENT_IMAGE")
 }

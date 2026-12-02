@@ -40,7 +40,7 @@
         {{- if .Debug}}
         --debug=true
         {{- end}}
-      when: {{.Prime}}
+      when: {{.Prime}} and not ({{.HasCustomImage}})
 
     - name: Upgrade Rancher (Latest)
       command: >
@@ -60,8 +60,32 @@
         {{- if .Debug}}
         --debug=true
         {{- end}}
-      when: not {{.Prime}}
-
+      when: not {{.Prime}} and not ({{.HasCustomImage}})
+{{if .HasCustomImage}}
+    - name: Upgrade Rancher (Custom Image)
+      command: >
+        /usr/local/bin/helm upgrade --install rancher {{.ChartRepo}}
+        --namespace cattle-system
+        --set hostname={{.Hostname}}
+        --set replicas={{.Replicas}}
+        --set bootstrapPassword={{.BootstrapPassword}}
+        --set auditLog.enabled={{.AuditLog}}
+        --set auditLog.level={{.AuditLogLevel}}
+        --set rancherImage={{.CustomImageRepo}}
+        {{- if .CustomImageTag}}
+        --set rancherImageTag={{.CustomImageTag}}
+        {{- end}}
+        --set rancherImagePullPolicy=Always
+        --set "extraEnv[0].name=CATTLE_AGENT_IMAGE"
+        --set "extraEnv[0].value={{.AgentImageRef}}"
+        --version {{.RancherVersion}}
+        --kubeconfig {{.Kubeconfig}}
+        --create-namespace
+        {{- if .Debug}}
+        --debug=true
+        {{- end}}
+      when: {{.HasCustomImage}}
+{{end}}
     - name: Wait for Rancher rollout
       command: >
         {{.Kubectl}} rollout status deploy/rancher
