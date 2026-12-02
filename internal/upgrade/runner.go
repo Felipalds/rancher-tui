@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/Felipalds/rancher-tui/internal/generator"
 )
@@ -25,6 +26,13 @@ type UpgradeConfig struct {
 	AuditLogLevel     int
 	ImageTag          string
 	Debug             bool
+	// CustomImage, when set, overrides the Rancher server image entirely
+	// (e.g. "ghcr.io/felipalds/rancher:fix-58320"). It takes precedence over
+	// the Prime/latest image + ImageTag and drives the "Custom Image" upgrade path.
+	CustomImage string
+	// AgentImage optionally overrides CATTLE_AGENT_IMAGE. When empty and
+	// CustomImage is set, it is derived from CustomImage (rancher -> rancher-agent).
+	AgentImage string
 }
 
 // templateData is the struct passed to the Go text/template renderer.
@@ -43,6 +51,60 @@ type templateData struct {
 	Debug             bool
 	Kubeconfig        string
 	Kubectl           string
+
+	// Custom-image upgrade path (populated when UpgradeConfig.CustomImage is set).
+	HasCustomImage  bool   // true when a custom image was supplied
+	CustomImageRepo string // image ref without the tag, e.g. "ghcr.io/felipalds/rancher"
+	CustomImageTag  string // tag parsed from the custom image ref, e.g. "fix-58320"
+	AgentImageRef   string // full CATTLE_AGENT_IMAGE ref to use with a custom image
+	ChartRepo       string // Helm chart ref honoring Prime: rancher-prime/rancher or rancher-latest/rancher
+}
+
+// splitImageRef splits an image reference into (repo, tag). A colon is treated
+// as the tag separator only when it appears in the final path segment, so a
+// registry with a port (e.g. "registry:5000/rancher/rancher:tag") is handled.
+// If no tag is present, tag is returned empty.
+func splitImageRef(ref string) (repo, tag string) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return "", ""
+	}
+	lastSeg := ref
+	if slash := strings.LastIndex(ref, "/"); slash >= 0 {
+		lastSeg = ref[slash+1:]
+	}
+	if i := strings.LastIndex(lastSeg, ":"); i >= 0 {
+		return ref[:len(ref)-len(lastSeg)+i], lastSeg[i+1:]
+	}
+	return ref, ""
+}
+
+// deriveAgentImage returns the rancher-agent image ref for a given rancher
+// server image ref. A non-empty override is returned verbatim. Otherwise the
+// final path component "rancher" becomes "rancher-agent" (any other name gets a
+// "-agent" suffix), preserving the tag.
+func deriveAgentImage(rancherRef, override string) string {
+	if o := strings.TrimSpace(override); o != "" {
+		return o
+	}
+	repo, tag := splitImageRef(rancherRef)
+	if repo == "" {
+		return ""
+	}
+	prefix, base := "", repo
+	if slash := strings.LastIndex(repo, "/"); slash >= 0 {
+		prefix, base = repo[:slash+1], repo[slash+1:]
+	}
+	if base == "rancher" {
+		base = "rancher-agent"
+	} else {
+		base += "-agent"
+	}
+	agentRepo := prefix + base
+	if tag != "" {
+		return agentRepo + ":" + tag
+	}
+	return agentRepo
 }
 
 // Runner executes a Rancher upgrade via Ansible.
@@ -67,6 +129,18 @@ func (r *Runner) templateData() templateData {
 		kubectl = "/usr/local/bin/k3s kubectl"
 	}
 
+	chartRepo := "rancher-latest/rancher"
+	if r.Config.Prime {
+		chartRepo = "rancher-prime/rancher"
+	}
+
+	customRepo, customTag := splitImageRef(r.Config.CustomImage)
+	hasCustom := customRepo != ""
+	agentRef := ""
+	if hasCustom {
+		agentRef = deriveAgentImage(r.Config.CustomImage, r.Config.AgentImage)
+	}
+
 	return templateData{
 		InitIP:            r.Config.InitIP,
 		SSHUser:           r.Config.SSHUser,
@@ -82,6 +156,12 @@ func (r *Runner) templateData() templateData {
 		Debug:             r.Config.Debug,
 		Kubeconfig:        kubeconfig,
 		Kubectl:           kubectl,
+
+		HasCustomImage:  hasCustom,
+		CustomImageRepo: customRepo,
+		CustomImageTag:  customTag,
+		AgentImageRef:   agentRef,
+		ChartRepo:       chartRepo,
 	}
 }
 
