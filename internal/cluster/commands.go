@@ -100,28 +100,25 @@ func ListClusters() error {
 
 // CreateClusterNew creates a new cluster using the modular architecture
 func CreateClusterNew(name string, cfg *config.Config, registry *core.Registry) error {
-	// Load clusters config file
-	clustersCfg, err := config.LoadClustersConfig(defaultConfigPath)
-	if err != nil {
-		return fmt.Errorf("failed to load config: %w", err)
-	}
-
-	// Check if cluster already exists
-	if _, exists := clustersCfg.GetCluster(name); exists {
-		return fmt.Errorf("cluster '%s' already exists", name)
-	}
-
 	// Create cluster config entry
 	clusterCfg := config.FromModernConfig(cfg)
 	clusterCfg.Status = "creating"
 	clusterCfg.BuildDir = filepath.Join("clusters", name)
 
-	// Add to config
-	clustersCfg.AddCluster(name, clusterCfg)
-
-	// Save config
-	if err := clustersCfg.Save(defaultConfigPath); err != nil {
+	// Reject a duplicate and persist the new entry in one locked transaction, so
+	// the check-then-add can't race another writer.
+	var existsErr error
+	if err := config.Mutate(defaultConfigPath, func(clustersCfg *config.ClustersConfig) {
+		if _, exists := clustersCfg.GetCluster(name); exists {
+			existsErr = fmt.Errorf("cluster '%s' already exists", name)
+			return
+		}
+		clustersCfg.AddCluster(name, clusterCfg)
+	}); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
+	}
+	if existsErr != nil {
+		return existsErr
 	}
 
 	fmt.Printf("Creating cluster '%s'...\n", name)
@@ -140,8 +137,9 @@ func CreateClusterNew(name string, cfg *config.Config, registry *core.Registry) 
 	if err := runner.RunWithBuildDir(context.Background(), buildDir); err != nil {
 		// Update status to failed
 		clusterCfg.Status = "failed"
-		clustersCfg.AddCluster(name, clusterCfg)
-		clustersCfg.Save(defaultConfigPath)
+		_ = config.Mutate(defaultConfigPath, func(clustersCfg *config.ClustersConfig) {
+			clustersCfg.AddCluster(name, clusterCfg)
+		})
 		return fmt.Errorf("deployment failed: %w", err)
 	}
 
@@ -168,10 +166,11 @@ func CreateClusterNew(name string, cfg *config.Config, registry *core.Registry) 
 
 	// Update status to running
 	clusterCfg.Status = "running"
-	clustersCfg.AddCluster(name, clusterCfg)
 
 	// Save final config
-	if err := clustersCfg.Save(defaultConfigPath); err != nil {
+	if err := config.Mutate(defaultConfigPath, func(clustersCfg *config.ClustersConfig) {
+		clustersCfg.AddCluster(name, clusterCfg)
+	}); err != nil {
 		return fmt.Errorf("failed to save final config: %w", err)
 	}
 
@@ -212,8 +211,9 @@ func DeleteCluster(name string, force bool) error {
 
 	// Update status to deleting
 	cluster.Status = "deleting"
-	cfg.AddCluster(name, cluster)
-	cfg.Save(defaultConfigPath)
+	_ = config.Mutate(defaultConfigPath, func(cfg *config.ClustersConfig) {
+		cfg.AddCluster(name, cluster)
+	})
 
 	// Destroy infrastructure
 	buildDir := cluster.BuildDir
@@ -249,10 +249,9 @@ func DeleteCluster(name string, force bool) error {
 	}
 
 	// Remove from config
-	cfg.DeleteCluster(name)
-
-	// Save config
-	if err := cfg.Save(defaultConfigPath); err != nil {
+	if err := config.Mutate(defaultConfigPath, func(cfg *config.ClustersConfig) {
+		cfg.DeleteCluster(name)
+	}); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 

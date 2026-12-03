@@ -25,18 +25,22 @@
         --set auditLog.enabled={{.AuditLog}}
         --set auditLog.level={{.AuditLogLevel}}
         --set rancherImage=registry.suse.com/rancher/rancher
+        --set systemDefaultRegistry=registry.suse.com
         {{- if .ImageTag}}
         --set rancherImageTag={{.ImageTag}}
         {{- end}}
-        --set "extraEnv[0].name=CATTLE_DEBUG"
-        --set "extraEnv[0].value=true"
-        --set "extraEnv[1].name=RANCHER_VERSION_TYPE"
-        --set "extraEnv[1].value=prime"
-        --set "extraEnv[2].name=CATTLE_BASE_UI_BRAND"
-        --set "extraEnv[2].value=suse"
+        --set "extraEnv[0].name=RANCHER_VERSION_TYPE"
+        --set "extraEnv[0].value=prime"
+        --set "extraEnv[1].name=CATTLE_BASE_UI_BRAND"
+        --set "extraEnv[1].value=suse"
+        {{- if .Debug}}
+        --set "extraEnv[2].name=CATTLE_DEBUG"
+        --set "extraEnv[2].value=true"
+        {{- end}}
         --version {{.RancherVersion}}
         --kubeconfig {{.Kubeconfig}}
         --create-namespace
+        --atomic --timeout 10m
         {{- if .Debug}}
         --debug=true
         {{- end}}
@@ -57,6 +61,7 @@
         --version {{.RancherVersion}}
         --kubeconfig {{.Kubeconfig}}
         --create-namespace
+        --atomic --timeout 10m
         {{- if .Debug}}
         --debug=true
         {{- end}}
@@ -81,6 +86,7 @@
         --version {{.RancherVersion}}
         --kubeconfig {{.Kubeconfig}}
         --create-namespace
+        --atomic --timeout 10m
         {{- if .Debug}}
         --debug=true
         {{- end}}

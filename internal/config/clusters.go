@@ -3,12 +3,43 @@ package config
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
 )
+
+// clustersMu serializes every read-modify-write of the clusters config file.
+// Multiple goroutines mutate config.yaml concurrently — background
+// create/deploy/delete status writers, while the cluster list auto-refreshes and
+// reads it every second. Without serialization a writer that loaded a stale
+// snapshot can write it back and resurrect a just-deleted cluster (a lost
+// update). All mutations must go through Mutate so this lock covers the whole
+// load→modify→save cycle as one critical section.
+var clustersMu sync.Mutex
+
+// Mutate performs a locked, atomic read-modify-write transaction on the clusters
+// config file: lock → load → fn(mutate) → atomic save → unlock, as a single
+// critical section. Every writer must route through this so no caller does its
+// own unsynchronized Load→mutate→Save (the lost-update race from issue #23).
+//
+// fn receives the freshly loaded config and should mutate it in place (e.g.
+// cfg.DeleteCluster(name), cfg.AddCluster(name, c)). It must not retain the
+// pointer or call Mutate/Save itself, which would deadlock.
+func Mutate(path string, fn func(*ClustersConfig)) error {
+	clustersMu.Lock()
+	defer clustersMu.Unlock()
+
+	cfg, err := LoadClustersConfig(path)
+	if err != nil {
+		return err
+	}
+	fn(cfg)
+	return cfg.save(path)
+}
 
 // ClustersConfig represents the entire config.yaml file with all clusters
 type ClustersConfig struct {
@@ -95,16 +126,50 @@ func LoadClustersConfig(path string) (*ClustersConfig, error) {
 	return &cfg, nil
 }
 
-// Save writes the config to the specified path
+// Save writes the config to the specified path atomically. Prefer Mutate for
+// read-modify-write; use Save only when you are replacing the whole file. It
+// takes the package lock so a concurrent Mutate cannot interleave with the write.
 func (c *ClustersConfig) Save(path string) error {
+	clustersMu.Lock()
+	defer clustersMu.Unlock()
+	return c.save(path)
+}
+
+// save writes the config atomically without taking the lock. Callers must already
+// hold clustersMu (Mutate does). It writes to a temp file in the target's
+// directory, then renames over the target — rename is atomic on the same
+// filesystem, so a reader never sees a half-written file, and a crash mid-write
+// leaves the previous config intact.
+func (c *ClustersConfig) save(path string) error {
 	data, err := yaml.Marshal(c)
 	if err != nil {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
 
-	// File permission 0600 because it contains secrets
-	if err := os.WriteFile(path, data, 0600); err != nil {
+	dir := filepath.Dir(path)
+	// File permission 0600 because it contains secrets.
+	tmp, err := os.CreateTemp(dir, ".config-*.yaml.tmp")
+	if err != nil {
+		return fmt.Errorf("failed to create temp config file: %w", err)
+	}
+	tmpName := tmp.Name()
+	// Best-effort cleanup if we bail before the rename succeeds.
+	defer func() { _ = os.Remove(tmpName) }()
+
+	if err := tmp.Chmod(0600); err != nil {
+		tmp.Close()
+		return fmt.Errorf("failed to set config file permissions: %w", err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
 		return fmt.Errorf("failed to write config file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("failed to close config file: %w", err)
+	}
+
+	if err := os.Rename(tmpName, path); err != nil {
+		return fmt.Errorf("failed to replace config file: %w", err)
 	}
 
 	return nil

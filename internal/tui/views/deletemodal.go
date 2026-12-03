@@ -52,15 +52,13 @@ func (m DeleteModalModel) Update(msg tea.Msg) (DeleteModalModel, tea.Cmd) {
 			clusterName := m.clusterName
 			return m, func() tea.Msg {
 				// Mark as deleting immediately
-				cfg, err := config.LoadClustersConfig("config.yaml")
-				if err == nil {
+				_ = config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
 					if cluster, exists := cfg.GetCluster(clusterName); exists {
 						cluster.Status = "deleting"
 						cluster.LastError = ""
 						cfg.AddCluster(clusterName, cluster)
-						cfg.Save("config.yaml")
 					}
-				}
+				})
 
 				// Run destruction in background so TUI stays responsive
 				go destroyCluster(clusterName)
@@ -177,9 +175,9 @@ func destroyCluster(name string) {
 			writeLog(fmt.Sprintf("Warning: failed to remove build directory: %v", err))
 		}
 		writeLog("Removing cluster from config.yaml...")
-		cfg, _ = config.LoadClustersConfig("config.yaml")
-		cfg.DeleteCluster(name)
-		cfg.Save("config.yaml")
+		_ = config.Mutate("config.yaml", func(c *config.ClustersConfig) {
+			c.DeleteCluster(name)
+		})
 		writeLog(fmt.Sprintf("Cluster '%s' deleted successfully", name))
 		if logFile != nil {
 			logFile.Close()
@@ -228,9 +226,9 @@ func destroyCluster(name string) {
 
 	// Remove cluster from config
 	writeLog("Removing cluster from config.yaml...")
-	cfg, _ = config.LoadClustersConfig("config.yaml")
-	cfg.DeleteCluster(name)
-	cfg.Save("config.yaml")
+	_ = config.Mutate("config.yaml", func(c *config.ClustersConfig) {
+		c.DeleteCluster(name)
+	})
 
 	writeLog(fmt.Sprintf("Cluster '%s' deleted successfully", name))
 	if logFile != nil {
@@ -277,16 +275,13 @@ func firstNonEmptyLine(s string, max int) string {
 
 // updateClusterStatusWithError sets both status and LastError atomically.
 func updateClusterStatusWithError(name, status, errMsg string) {
-	cfg, err := config.LoadClustersConfig("config.yaml")
-	if err != nil {
-		return
-	}
-	cluster, exists := cfg.GetCluster(name)
-	if !exists {
-		return
-	}
-	cluster.Status = status
-	cluster.LastError = errMsg
-	cfg.AddCluster(name, cluster)
-	cfg.Save("config.yaml")
+	_ = config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
+		cluster, exists := cfg.GetCluster(name)
+		if !exists {
+			return
+		}
+		cluster.Status = status
+		cluster.LastError = errMsg
+		cfg.AddCluster(name, cluster)
+	})
 }

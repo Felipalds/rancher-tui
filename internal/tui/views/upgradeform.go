@@ -309,20 +309,23 @@ func (m UpgradeFormModel) startUpgrade() tea.Cmd {
 	fmt.Sscanf(replicasStr, "%d", &replicas)
 
 	return func() tea.Msg {
-		// Load cluster config
-		cfg, err := config.LoadClustersConfig("config.yaml")
-		if err != nil {
+		// Load the cluster and set status to "upgrading" in one locked
+		// transaction, capturing the cluster for the rest of the run.
+		var cluster *config.ClusterConfig
+		if err := config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
+			c, exists := cfg.GetCluster(clusterName)
+			if !exists {
+				return
+			}
+			c.Status = "upgrading"
+			cfg.AddCluster(clusterName, c)
+			cluster = c
+		}); err != nil {
 			return upgradeFinishedMsg{err: err}
 		}
-		cluster, exists := cfg.GetCluster(clusterName)
-		if !exists {
+		if cluster == nil {
 			return upgradeFinishedMsg{err: fmt.Errorf("cluster %q not found", clusterName)}
 		}
-
-		// Set status to upgrading
-		cluster.Status = "upgrading"
-		cfg.AddCluster(clusterName, cluster)
-		cfg.Save("config.yaml")
 
 		hostname := ""
 		if len(cluster.InstanceDNS) > 0 {
@@ -398,8 +401,7 @@ func runUpgrade(clusterName string, cfg upgrade.UpgradeConfig) {
 	writeLog("Upgrade completed successfully!")
 
 	// Update config.yaml with new version and audit log settings
-	clustersConfig, err := config.LoadClustersConfig("config.yaml")
-	if err == nil {
+	_ = config.Mutate("config.yaml", func(clustersConfig *config.ClustersConfig) {
 		if cluster, exists := clustersConfig.GetCluster(clusterName); exists {
 			cluster.Rancher.Version = cfg.RancherVersion
 			cluster.Rancher.AuditLog = cfg.AuditLog
@@ -408,9 +410,8 @@ func runUpgrade(clusterName string, cfg upgrade.UpgradeConfig) {
 			cluster.Rancher.Debug = cfg.Debug
 			cluster.Status = "running"
 			clustersConfig.AddCluster(clusterName, cluster)
-			clustersConfig.Save("config.yaml")
 		}
-	}
+	})
 
 	if logFile != nil {
 		logFile.Close()
@@ -495,17 +496,15 @@ func runDockerUpgrade(clusterName, initIP, sshKeyPath, sshUser, targetVersion st
 	writeLog("Docker Rancher upgrade completed successfully!")
 
 	// Update config.yaml with new version
-	clustersConfig, err := config.LoadClustersConfig("config.yaml")
-	if err == nil {
+	_ = config.Mutate("config.yaml", func(clustersConfig *config.ClustersConfig) {
 		if cluster, exists := clustersConfig.GetCluster(clusterName); exists {
 			cluster.Rancher.Version = targetVersion
 			cluster.Rancher.ImageTag = imageTag
 			cluster.Rancher.Debug = debug
 			cluster.Status = "running"
 			clustersConfig.AddCluster(clusterName, cluster)
-			clustersConfig.Save("config.yaml")
 		}
-	}
+	})
 
 	if logFile != nil {
 		logFile.Close()
