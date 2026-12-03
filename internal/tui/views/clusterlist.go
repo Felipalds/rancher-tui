@@ -121,14 +121,24 @@ func (m *ClusterListModel) SetSize(width, height int) {
 	m.table.SetColumns(m.calculateColumns(width - 4))
 }
 
-// calculateColumns returns table columns sized to fill the given width
+// calculateColumns returns table columns sized proportionally to the given
+// width, so they shrink and grow with the terminal instead of staying fixed.
+//
+// The bubbles table renders each column with the default Cell style's
+// Padding(0,1) — one space on each side — so the real on-screen width of a
+// column is its Width + 2. We reserve that padding for all columns up front,
+// then split the remaining space by proportion; this keeps the whole table
+// within totalWidth at any terminal size.
 func (m *ClusterListModel) calculateColumns(totalWidth int) []table.Column {
-	usable := totalWidth - 2
-	if usable < 80 {
-		usable = 80
+	const numCols = 8
+	const cellPadding = 2 // 1 space each side, added by the table's Cell style
+
+	usable := totalWidth - numCols*cellPadding
+	if usable < numCols {
+		usable = numCols // keep every column at least 1 cell wide
 	}
 
-	// Fixed minimum widths for short columns, proportional for the rest
+	// Proportional split; the URL column takes whatever remains.
 	nameW := usable * 16 / 100
 	versionW := usable * 10 / 100
 	statusW := usable * 12 / 100
@@ -137,6 +147,9 @@ func (m *ClusterListModel) calculateColumns(totalWidth int) []table.Column {
 	regionW := usable * 12 / 100
 	ageW := usable * 8 / 100
 	urlW := usable - nameW - versionW - statusW - nodesW - providerW - regionW - ageW
+	if urlW < 1 {
+		urlW = 1
+	}
 
 	return []table.Column{
 		{Title: "Name", Width: nameW},
@@ -311,9 +324,6 @@ func (m *ClusterListModel) updateTable() {
 	for _, name := range m.clusterNames {
 		cluster := m.clusters[name]
 
-		style := lipgloss.NewStyle().Foreground(statusColor(cluster.Status))
-		status := formatStatus(cluster.Status)
-
 		// Get region
 		region := "-"
 		if r, ok := cluster.Provider.Config["region"].(string); ok {
@@ -338,15 +348,17 @@ func (m *ClusterListModel) updateTable() {
 			version = cluster.Rancher.Version
 		}
 
+		// Cells are plain text only — see formatStatusPlain for why colored
+		// values corrupt the bubbles table's width truncation.
 		rows = append(rows, table.Row{
-			style.Render(name),
-			style.Render(version),
-			status,
-			style.Render(fmt.Sprintf("%d", cluster.Cluster.InstanceCount)),
-			style.Render(cluster.Provider.Type),
-			style.Render(region),
-			style.Render(rancherURL),
-			style.Render(age),
+			name,
+			version,
+			formatStatusPlain(cluster.Status),
+			fmt.Sprintf("%d", cluster.Cluster.InstanceCount),
+			cluster.Provider.Type,
+			region,
+			rancherURL,
+			age,
 		})
 	}
 

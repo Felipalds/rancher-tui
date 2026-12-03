@@ -89,29 +89,12 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 		m.ready = true
 
-		// Update all child components with new size
+		// Only the full-width chrome needs the terminal size here; content panes
+		// are sized authoritatively in View() from the measured header/footer, so
+		// there are no layout guesses to keep in sync.
 		m.header.SetWidth(m.width)
 		m.footer.SetWidth(m.width)
 		m.footer.SetHeight(m.height)
-
-		// Calculate content height: full height minus header(2) and footer(3)
-		contentHeight := m.height - 5
-		if contentHeight < 10 {
-			contentHeight = 10
-		}
-		m.dashboard.SetSize(m.width, contentHeight)
-		m.clusterList.SetSize(m.width, contentHeight)
-		m.createForm.SetSize(m.width, contentHeight)
-		m.deleteModal.SetSize(m.width, contentHeight)
-		m.credentialsList.SetSize(m.width, contentHeight)
-		m.credentialsForm.SetSize(m.width, contentHeight)
-		m.profilesList.SetSize(m.width, contentHeight)
-		m.profilesForm.SetSize(m.width, contentHeight)
-		m.amisList.SetSize(m.width, contentHeight)
-		m.amisForm.SetSize(m.width, contentHeight)
-		m.upgradeForm.SetSize(m.width, contentHeight)
-		m.savedClusters.SetSize(m.width, contentHeight)
-		m.clusterTree.SetSize(views.TreeWidth, contentHeight)
 
 		return m, nil
 
@@ -279,9 +262,8 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, m.amisForm.SetEditMode(key)
 				}
 			}
-			// Create new entry
+			// Create new entry (View sizes it from the measured content area).
 			m.amisForm = views.NewAMIsFormModel()
-			m.amisForm.SetSize(m.width, m.height-5)
 			return m, m.amisForm.Init()
 		case views.StateUpgradeForm:
 			if msg.Data != nil {
@@ -388,129 +370,153 @@ func (m RootModel) routeUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// View renders the entire application
+// View renders the entire application.
+//
+// Layout is measurement-driven: the header and footer are rendered first and
+// measured with lipgloss.Height, the content pane gets exactly the rows and
+// columns that remain, and the assembled frame is clamped to the terminal so it
+// can never overflow in either dimension. There are no hardcoded height guesses.
 func (m RootModel) View() string {
 	if !m.ready {
 		return "Initializing..."
 	}
 
-	// Show help overlay if visible
+	// Show help overlay if visible.
 	if m.help.IsVisible() {
 		return m.help.View()
 	}
 
-	// Build the layout
 	header := m.header.View()
-	headerHeight := 2    // header + newline
-	footerBarHeight := 3 // border + 1 line + padding
 
-	// When the explorer tree is visible it occupies a fixed-width left column,
-	// so the main content pane shrinks to fit beside it.
+	// The content pane spans the full width, or shrinks to sit beside the
+	// explorer tree's fixed-width column when it is docked.
 	contentWidth := m.width
 	if m.treeVisible {
 		contentWidth = m.width - views.TreeWidth
 		if contentWidth < 20 {
 			contentWidth = 20
 		}
-
-		// Re-size the non-cluster-list views to the narrower pane (the cluster
-		// list sizes itself below).
-		contentHeight := m.height - headerHeight - footerBarHeight
-		if contentHeight < 10 {
-			contentHeight = 10
-		}
-		m.dashboard.SetSize(contentWidth, contentHeight)
-		m.createForm.SetSize(contentWidth, contentHeight)
-		m.credentialsList.SetSize(contentWidth, contentHeight)
-		m.credentialsForm.SetSize(contentWidth, contentHeight)
-		m.profilesList.SetSize(contentWidth, contentHeight)
-		m.profilesForm.SetSize(contentWidth, contentHeight)
-		m.amisList.SetSize(contentWidth, contentHeight)
-		m.amisForm.SetSize(contentWidth, contentHeight)
-		m.upgradeForm.SetSize(contentWidth, contentHeight)
-		m.savedClusters.SetSize(contentWidth, contentHeight)
 	}
 
-	// Get content from active view
-	var content string
-	var footer string
-	switch m.state {
-	case views.StateDashboard:
-		content = m.dashboard.View()
-		footer = m.footer.ViewForState(m.state)
-	case views.StateClusterList:
-		// Check if logs should be shown
+	// Rows left for the content + footer after the header's measured height.
+	bodyHeight := m.height - lipgloss.Height(header)
+	if bodyHeight < 1 {
+		bodyHeight = 1
+	}
+
+	content, footer := m.renderBody(contentWidth, bodyHeight)
+
+	// Dock the explorer tree in a left column, matched to the content height.
+	if m.treeVisible {
+		m.clusterTree.SetSize(views.TreeWidth, lipgloss.Height(content))
+		content = lipgloss.JoinHorizontal(lipgloss.Top, m.clusterTree.View(), content)
+	}
+
+	frame := lipgloss.JoinVertical(lipgloss.Left, header, content, footer)
+
+	// Final safety clamp: never exceed the terminal in either dimension.
+	return lipgloss.NewStyle().
+		MaxWidth(m.width).
+		MaxHeight(m.height).
+		Render(frame)
+}
+
+// renderBody renders the content pane and the footer for the current state,
+// fitting them into bodyHeight rows. The footer (or log panel) is rendered and
+// measured first so the content pane receives exactly the remaining rows.
+func (m RootModel) renderBody(width, bodyHeight int) (content, footer string) {
+	// The cluster-list log pager replaces the footer with a log panel sized to a
+	// proportion (~1/3) of the terminal height, and shrinks the list above it.
+	if m.state == views.StateClusterList {
 		if _, showLogs := m.clusterList.GetSelectedCluster(); showLogs {
-			// Log panel takes 33% of screen; shrink cluster list to fit
 			logPanelHeight := m.height / 3
 			if logPanelHeight < 6 {
 				logPanelHeight = 6
 			}
-			reducedHeight := m.height - headerHeight - logPanelHeight - 1
-			if reducedHeight < 6 {
-				reducedHeight = 6
+			if logPanelHeight > bodyHeight-3 {
+				logPanelHeight = bodyHeight - 3
 			}
-			m.clusterList.SetSize(contentWidth, reducedHeight)
-			content = m.clusterList.View()
-			// Content lines = panel height minus border (1) and title (1).
+			if logPanelHeight < 3 {
+				logPanelHeight = 3
+			}
+			// Panel content lines = panel height minus border (1) and title (1).
 			logLines := logPanelHeight - 2
 			if logLines < 3 {
 				logLines = 3
 			}
 			m.clusterList.SetLogHeight(logLines)
 			footer = m.clusterList.LogPanelView(m.width, logPanelHeight)
-		} else {
-			// No logs: cluster list gets full content area
-			fullHeight := m.height - headerHeight - footerBarHeight
-			if fullHeight < 10 {
-				fullHeight = 10
+
+			listHeight := bodyHeight - lipgloss.Height(footer)
+			if listHeight < 3 {
+				listHeight = 3
 			}
-			m.clusterList.SetSize(contentWidth, fullHeight)
-			content = m.clusterList.View()
-			footer = m.footer.ViewForStateWithError(m.state, m.clusterList.GetCursorClusterError())
+			m.clusterList.SetSize(width, listHeight)
+			return m.clusterList.View(), footer
 		}
+	}
+
+	// Standard case: render the footer, measure it, give the rest to the content.
+	footer = m.footerForState()
+	contentHeight := bodyHeight - lipgloss.Height(footer)
+	if contentHeight < 1 {
+		contentHeight = 1
+	}
+	return m.contentForState(width, contentHeight), footer
+}
+
+// footerForState renders the full-width footer bar for the current state.
+func (m RootModel) footerForState() string {
+	if m.state == views.StateClusterList {
+		return m.footer.ViewForStateWithError(m.state, m.clusterList.GetCursorClusterError())
+	}
+	return m.footer.ViewForState(m.state)
+}
+
+// contentForState sizes the active view to the given content area and renders it.
+func (m RootModel) contentForState(width, height int) string {
+	switch m.state {
+	case views.StateDashboard:
+		m.dashboard.SetSize(width, height)
+		return m.dashboard.View()
+	case views.StateClusterList:
+		m.clusterList.SetSize(width, height)
+		return m.clusterList.View()
 	case views.StateCreateForm:
-		content = m.createForm.View()
-		footer = m.footer.ViewForState(m.state)
+		m.createForm.SetSize(width, height)
+		return m.createForm.View()
 	case views.StateDeleteConfirm:
-		// Show cluster list in background with modal overlay
-		content = m.clusterList.View()
-		content = m.deleteModal.ViewOver(content)
-		footer = m.footer.ViewForState(m.state)
+		// Cluster list in the background with the confirm modal centered over it.
+		// The modal must be sized to the real content area or lipgloss.Place
+		// centers it within its default 80x20 and it lands in the top-left.
+		m.clusterList.SetSize(width, height)
+		m.deleteModal.SetSize(width, height)
+		return m.deleteModal.ViewOver(m.clusterList.View())
 	case views.StateCredentialsList:
-		content = m.credentialsList.View()
-		footer = m.footer.ViewForState(m.state)
+		m.credentialsList.SetSize(width, height)
+		return m.credentialsList.View()
 	case views.StateCredentialsForm:
-		content = m.credentialsForm.View()
-		footer = m.footer.ViewForState(m.state)
+		m.credentialsForm.SetSize(width, height)
+		return m.credentialsForm.View()
 	case views.StateProfilesList:
-		content = m.profilesList.View()
-		footer = m.footer.ViewForState(m.state)
+		m.profilesList.SetSize(width, height)
+		return m.profilesList.View()
 	case views.StateProfilesForm:
-		content = m.profilesForm.View()
-		footer = m.footer.ViewForState(m.state)
+		m.profilesForm.SetSize(width, height)
+		return m.profilesForm.View()
 	case views.StateAMIsList:
-		content = m.amisList.View()
-		footer = m.footer.ViewForState(m.state)
+		m.amisList.SetSize(width, height)
+		return m.amisList.View()
 	case views.StateAMIsForm:
-		content = m.amisForm.View()
-		footer = m.footer.ViewForState(m.state)
+		m.amisForm.SetSize(width, height)
+		return m.amisForm.View()
 	case views.StateUpgradeForm:
-		content = m.upgradeForm.View()
-		footer = m.footer.ViewForState(m.state)
+		m.upgradeForm.SetSize(width, height)
+		return m.upgradeForm.View()
 	case views.StateSavedClustersList:
-		content = m.savedClusters.View()
-		footer = m.footer.ViewForState(m.state)
+		m.savedClusters.SetSize(width, height)
+		return m.savedClusters.View()
 	default:
-		content = fmt.Sprintf("State: %s (not implemented)", m.state)
-		footer = m.footer.ViewForState(m.state)
+		return fmt.Sprintf("State: %s (not implemented)", m.state)
 	}
-
-	// When visible, place the explorer tree in a left column beside the content.
-	if m.treeVisible {
-		content = lipgloss.JoinHorizontal(lipgloss.Top, m.clusterTree.View(), content)
-	}
-
-	// Combine all parts
-	return fmt.Sprintf("%s\n%s\n%s", header, content, footer)
 }
