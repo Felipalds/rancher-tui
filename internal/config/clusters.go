@@ -132,6 +132,18 @@ func (c *ClustersConfig) DeleteCluster(name string) {
 	delete(c.Clusters, name)
 }
 
+// IsActive reports whether a cluster with the given name already exists and is
+// mid-deployment ("creating") or live ("running"). Used to refuse starting a
+// second deployment of the same name — which would race the first on the same
+// build dir and nodes. A "failed" cluster is not active, so retries are allowed.
+func (c *ClustersConfig) IsActive(name string) bool {
+	cluster, ok := c.Clusters[name]
+	if !ok {
+		return false
+	}
+	return cluster.Status == "creating" || cluster.Status == "running"
+}
+
 // ListClusters returns all cluster names sorted alphabetically
 func (c *ClustersConfig) ListClusters() []string {
 	names := make([]string, 0, len(c.Clusters))

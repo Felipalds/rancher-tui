@@ -47,6 +47,57 @@
   delay: 10
   changed_when: false
 
+# On hosts with strict AppArmor (recent Ubuntu / newer kernels) the confined
+# ingress-nginx controller cannot signal its own nginx workers to reload
+# ("nginx: [alert] kill(...) failed (13: Permission denied)"), so every reload
+# fails, the readiness probe never passes, and the controller crash-loops — its
+# admission Service then has no endpoints and the Rancher install below is
+# blocked forever. Run the controller AppArmor-unconfined (the same exemption
+# RKE2 already applies to its own control-plane components), then replace the
+# crash-looped pods so the change takes effect before we wait on it.
+- name: Wait for the ingress-nginx controller DaemonSet to exist
+  command: /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get daemonset rke2-ingress-nginx-controller -n kube-system
+  register: ingress_ds
+  until: ingress_ds.rc == 0
+  retries: 30
+  delay: 10
+  changed_when: false
+
+- name: Run the ingress-nginx controller AppArmor-unconfined
+  command: >
+    /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml
+    patch daemonset rke2-ingress-nginx-controller -n kube-system --type=json
+    -p '[{"op":"add","path":"/spec/template/spec/containers/0/securityContext/appArmorProfile","value":{"type":"Unconfined"}}]'
+  register: ingress_apparmor_patch
+  changed_when: "'patched' in ingress_apparmor_patch.stdout"
+
+# Patched pods roll out slowly because the crash-looping old pods can't shut down
+# gracefully (same signal denial), so force-replace them to apply the fix now.
+- name: Force-replace crash-looped ingress-nginx controller pods
+  shell: >
+    set -o pipefail;
+    /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml
+    get pods -n kube-system -o name
+    | grep rke2-ingress-nginx-controller
+    | xargs -r /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml delete -n kube-system --force --grace-period=0
+  args:
+    executable: /bin/bash
+  when: ingress_apparmor_patch.changed
+  changed_when: false
+  failed_when: false
+
+# RKE2 bundles ingress-nginx as a DaemonSet; its admission webhook rejects the
+# Ingress that Rancher's chart creates until the controller is Ready. Without
+# this wait the Rancher install fails with "no endpoints available for service
+# rke2-ingress-nginx-controller-admission".
+- name: Wait for ingress-nginx admission webhook endpoints
+  command: /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get endpoints rke2-ingress-nginx-controller-admission -n kube-system -o jsonpath='{.subsets[*].addresses[*].ip}'
+  register: ingress_admission_endpoints
+  until: ingress_admission_endpoints.stdout != ""
+  retries: 30
+  delay: 10
+  changed_when: false
+
 - name: Wait Additional Time for Webhook Registration
   pause:
     seconds: 30
@@ -69,6 +120,14 @@
   command: /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml create namespace cattle-system
   ignore_errors: yes
 
+# Install Rancher ONCE. As soon as Rancher boots it registers its own mutating
+# webhook (rancher.cattle.io.secrets, failurePolicy=Fail) served by the
+# rancher-webhook pod. Until that pod has Ready endpoints, EVERY secret write is
+# rejected — including Helm's own release-tracking secret — so re-running helm in
+# an `until` loop just fails repeatedly against a webhook that isn't up yet and
+# turns a basically-successful install into a hard failure. So we do NOT retry
+# helm here and do NOT fail the play on a webhook timeout; the rollout waits below
+# are the authoritative success gate.
 - name: Install or Upgrade Rancher (Prime)
   command: >
     /usr/local/bin/helm upgrade --install rancher rancher-prime/rancher
@@ -84,6 +143,9 @@
     --create-namespace
     {% if rancher_debug | bool %}--debug=true{% endif %}
   when: rancher_prime | bool
+  register: rancher_prime_install
+  changed_when: rancher_prime_install.rc == 0
+  failed_when: false
 
 - name: Install or Upgrade Rancher (Latest)
   command: >
@@ -98,3 +160,51 @@
     --create-namespace
     {% if rancher_debug | bool %}--debug=true{% endif %}
   when: not (rancher_prime | bool)
+  register: rancher_latest_install
+  changed_when: rancher_latest_install.rc == 0
+  failed_when: false
+
+# Authoritative success gate: the Rancher deployment itself. This is what "Rancher
+# is up / the dashboard loads" means. On a fresh node the big Rancher image pull
+# can take several minutes, so the budget is generous (30 x 30s = 15m). If Rancher
+# genuinely never becomes Available this task fails the play with an honest signal.
+- name: Wait for the Rancher deployment to roll out
+  command: >
+    /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml
+    -n cattle-system rollout status deploy/rancher --timeout=30s
+  register: rancher_rollout
+  until: rancher_rollout.rc == 0
+  retries: 30
+  delay: 30
+  changed_when: false
+
+# rancher-webhook is NOT installed by helm — Rancher deploys it itself, a few
+# minutes AFTER its own pod is healthy. So it can only be waited on AFTER the
+# Rancher rollout above, and it must be best-effort (failed_when: false): a slow
+# webhook must not fail an otherwise-working Rancher. It need not exist yet, so
+# "not found" is tolerated by the until-retry loop.
+- name: Wait for the rancher-webhook deployment to roll out (best-effort)
+  command: >
+    /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml
+    -n cattle-system rollout status deploy/rancher-webhook --timeout=30s
+  register: rancher_webhook_rollout
+  until: rancher_webhook_rollout.rc == 0
+  retries: 20
+  delay: 20
+  changed_when: false
+  failed_when: false
+
+# Final gate: the Rancher pod being Ready is not the same as the UI actually
+# answering — after rollout Rancher still reconciles for a few minutes and the
+# dashboard returns 504 in the meantime. Poll its /ping endpoint through the local
+# ingress (with the real Host header) until it returns 200, so "deployment
+# complete" means the dashboard is genuinely reachable.
+- name: Wait for the Rancher dashboard to answer (HTTP 200 on /ping)
+  command: >
+    curl -sk -o /dev/null -w "%{http_code}" --max-time 10
+    -H "Host: {{ rancher_hostname }}" https://127.0.0.1/ping
+  register: rancher_ping
+  until: rancher_ping.stdout == "200"
+  retries: 30
+  delay: 20
+  changed_when: false

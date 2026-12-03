@@ -2,6 +2,14 @@
 
 Automated deployment tool for Kubernetes clusters (RKE2/K3s) with Rancher on AWS EC2 using OpenTofu and Ansible, featuring an interactive fullscreen TUI.
 
+> **Where this is going:** rancher-tui is becoming **the live terminal UI for Rancher** —
+> a k9s/neovim-class client that connects to a running Rancher and lets you see and control
+> what it manages (Rancher stays the backend; the deployer becomes the day-0 bootstrap). Scope
+> in progress: **create + manage Rancher**, **connect to an existing Rancher**, and **create
+> Harvester** clusters (create-only). See [`feats/6-rancher-control-plane-tui.md`](feats/6-rancher-control-plane-tui.md)
+> for the vision, [`feats/rancher-features-todo.md`](feats/rancher-features-todo.md) for the
+> build order, and [`LEARN/`](LEARN/) to understand the Rancher APIs it rests on.
+
 ## Features
 
 - **Astronvim-style Dashboard** - ASCII-banner home screen with a centered action menu and recent-cluster summary
@@ -183,16 +191,23 @@ When **standard Rancher** (default):
 
 ## Roadmap
 
-rancher-tui is evolving from a RKE2/K3s + Rancher deployer into a TUI for the whole
-Rancher product family. The work is phased:
+rancher-tui is evolving from a RKE2/K3s + Rancher deployer into **the live TUI client for
+Rancher**. The work is phased:
 
 - **Phase 1 (done):** rebrand to rancher-tui, Astronvim-style dashboard home screen,
   nvim-style keybinding/command engine, and Harvester + Vagrant/libvirt scaffolding.
-- **Next:** full Harvester installs (cloud + local via Vagrant/libvirt), Longhorn,
-  and an observability stack; production vs. test environment presets.
+- **Live-client milestones (next):** a Rancher client (`internal/rancher/`) with
+  **live, sortable, filterable, watch-backed** resource views and **YAML editing in neovim**;
+  create & manage Rancher; connect to an existing Rancher; create a simple Harvester cluster;
+  then Kubernetes actions, Rancher management (clusters/projects/users/RBAC/settings), and
+  apps/Fleet. Auth/session/multi-server is **deferred**.
 
-See `feats/rancher-tui-transformation.md` for the detailed plan and `feats/2-harvester-vagrant.md`
-for the Harvester design.
+See [`feats/6-rancher-control-plane-tui.md`](feats/6-rancher-control-plane-tui.md) for the
+vision, [`feats/rancher-features-todo.md`](feats/rancher-features-todo.md) for the prioritized
+build order, [`LEARN/`](LEARN/) for the Steve/Norman API background, and
+[`feats/rancher-tui-transformation.md`](feats/rancher-tui-transformation.md) /
+[`feats/2-harvester-libvirt.md`](feats/2-harvester-libvirt.md) for the earlier plan and the
+Harvester create path.
 
 ## Documentation
 

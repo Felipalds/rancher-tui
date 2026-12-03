@@ -44,9 +44,40 @@ func TestAWSConfig_FromMap_Defaults(t *testing.T) {
 	assert.Equal(t, "us-east-1", cfg.Region)
 	assert.Equal(t, "t3.xlarge", cfg.InstanceType)
 	assert.Equal(t, 20, cfg.RootVolumeSize)
-	assert.Equal(t, "ami-0c58b2975bef51185", cfg.AMI)
+	// No AMI override and no distro -> default distro drives a dynamic lookup.
+	assert.Equal(t, "", cfg.AMI)
+	assert.Equal(t, DefaultDistroName, cfg.Distro)
+	assert.NotEmpty(t, cfg.AMIOwner)
+	assert.NotEmpty(t, cfg.AMINamePattern)
+	assert.True(t, cfg.UseAMILookup())
 	assert.Equal(t, "k8s-node", cfg.NodePrefix)
 	assert.Equal(t, 1, cfg.InstanceCount)
+}
+
+func TestAWSConfig_ImageResolution(t *testing.T) {
+	t.Run("explicit AMI overrides distro lookup", func(t *testing.T) {
+		cfg := &AWSConfig{}
+		cfg.FromMap(map[string]interface{}{"ami": "ami-override", "distro": "RHEL 9"})
+		assert.Equal(t, "ami-override", cfg.AMI)
+		assert.False(t, cfg.UseAMILookup())
+		assert.Equal(t, `"ami-override"`, cfg.AMIReference())
+		// No lookup fields populated when an override is present.
+		assert.Empty(t, cfg.AMIOwner)
+	})
+	t.Run("known distro resolves owner and pattern", func(t *testing.T) {
+		cfg := &AWSConfig{}
+		cfg.FromMap(map[string]interface{}{"distro": "RHEL 9"})
+		assert.Empty(t, cfg.AMI)
+		assert.Equal(t, "309956199498", cfg.AMIOwner)
+		assert.NotEmpty(t, cfg.AMINamePattern)
+		assert.True(t, cfg.UseAMILookup())
+		assert.Equal(t, "data.aws_ami.selected.id", cfg.AMIReference())
+	})
+	t.Run("unknown distro with no AMI yields no lookup", func(t *testing.T) {
+		cfg := &AWSConfig{}
+		cfg.FromMap(map[string]interface{}{"distro": "Nonexistent OS"})
+		assert.False(t, cfg.UseAMILookup())
+	})
 }
 
 func TestAWSConfig_FromMap_Float64Conversion(t *testing.T) {

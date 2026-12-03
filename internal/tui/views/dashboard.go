@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Felipalds/rancher-tui/internal/config"
+	"github.com/Felipalds/rancher-tui/internal/preflight"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -110,6 +111,7 @@ func defaultDashItems() []dashItem {
 	return []dashItem{
 		{label: "Clusters", target: StateClusterList},
 		{label: "Create Cluster", target: StateCreateForm},
+		{label: "Saved Clusters", target: StateSavedClustersList},
 		{label: "Credentials", target: StateCredentialsList},
 		{label: "Profiles", target: StateProfilesList},
 		{label: "AMIs", target: StateAMIsList},
@@ -142,6 +144,9 @@ type DashboardModel struct {
 	menu         dashMenu
 	banner       []string
 	bannerSource bannerSource
+	// missingTools lists the external CLIs (tofu, ansible-playbook) not found in
+	// PATH, resolved once at construction. Non-empty means cloud deploys will fail.
+	missingTools []preflight.Tool
 }
 
 // NewDashboardModel creates the dashboard with its default action menu.
@@ -153,6 +158,7 @@ func NewDashboardModel() DashboardModel {
 		menu:         dashMenu{items: defaultDashItems()},
 		banner:       banner,
 		bannerSource: source,
+		missingTools: preflight.MissingTools(),
 	}
 }
 
@@ -233,17 +239,27 @@ func (m DashboardModel) View() string {
 	hint := lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Faint(true).
 		Render("j/k move · enter select · <space> leader · : command · / search · q quit")
 
-	body := lipgloss.JoinVertical(lipgloss.Center,
-		banner,
-		"",
-		menu,
-		"",
-		summary,
-		"",
-		hint,
-	)
+	sections := []string{banner, "", menu, "", summary}
+	if warning := m.toolsWarning(); warning != "" {
+		sections = append(sections, "", warning)
+	}
+	sections = append(sections, "", hint)
+
+	body := lipgloss.JoinVertical(lipgloss.Center, sections...)
 
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, body)
+}
+
+// toolsWarning returns a red banner naming any missing external CLIs, or "" when
+// everything needed for a cloud deploy is installed.
+func (m DashboardModel) toolsWarning() string {
+	if len(m.missingTools) == 0 {
+		return ""
+	}
+	style := lipgloss.NewStyle().Foreground(lipgloss.Color("203")).Bold(true)
+	msg := "⚠ Missing required tools: " + strings.Join(preflight.Names(m.missingTools), ", ")
+	msg += "\n  Cloud cluster creation is disabled until they are installed."
+	return style.Render(msg)
 }
 
 // clusterSummary reads the cluster inventory and returns a short status line.

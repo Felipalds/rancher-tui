@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Felipalds/rancher-tui/internal/providers/aws"
 	"github.com/Felipalds/rancher-tui/internal/providers/libvirt"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -33,9 +34,10 @@ const customVersionOption = "Custom"
 // downloadedSuffix labels cached versions in the picker.
 const downloadedSuffix = " (downloaded)"
 
-// awsOSImageOptions is the default OS Image option set for the AWS path; it is
-// replaced by the AMI catalog once loaded.
-var awsOSImageOptions = []string{"Ubuntu 22.04 LTS", "RHEL 9", "SLES 15 SP5", "Custom"}
+// awsOSImageOptions is the OS Image option set for the AWS path: the known
+// distros (whose AMIs are resolved per-region at apply time) plus "Custom" for
+// an explicit AMI ID override.
+var awsOSImageOptions = append(aws.DistroNames(), customVersionOption)
 
 // defaultHarvesterVersions is the fallback list shown when the GitHub releases
 // API is unavailable (offline / rate-limited).

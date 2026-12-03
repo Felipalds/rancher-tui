@@ -13,11 +13,12 @@ clusters/
 logs/
 *.log
 
-# Configuration files with secrets
+# Configuration files with secrets / runtime state
 config.yaml
 clusters.yaml
 profiles.yaml
 cloud-credentials.yaml
+saved-clusters.yaml
 
 # IDE and editor files
 .vscode/

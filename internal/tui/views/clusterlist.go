@@ -3,14 +3,34 @@ package views
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Felipalds/rancher-tui/internal/config"
+	"github.com/Felipalds/rancher-tui/internal/tui/logview"
 	"github.com/charmbracelet/bubbles/table"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
+
+// ansiEscape matches ANSI/VT100 escape sequences (colors, cursor moves, etc.).
+var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+
+// sanitizeLogLine strips escape sequences and control characters from a captured
+// log line so stray bytes from tofu/ssh/ansible can't corrupt the log panel's
+// width calculations or bleed color into the TUI. Tabs become spaces; other
+// control characters (including CR) are dropped.
+func sanitizeLogLine(s string) string {
+	s = ansiEscape.ReplaceAllString(s, "")
+	s = strings.ReplaceAll(s, "\t", "    ")
+	return strings.Map(func(r rune) rune {
+		if r == '\x1b' || (r < 0x20 && r != ' ') || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
+}
 
 var baseStyle = lipgloss.NewStyle().
 	BorderStyle(lipgloss.NormalBorder()).
@@ -25,6 +45,12 @@ type ClusterListModel struct {
 	clusterNames    []string
 	selectedCluster string // Currently selected cluster for log viewing
 	showLogs        bool   // Whether to show logs
+
+	// logView is the neovim/copy-mode pager driving the log panel: scrolling,
+	// gg/G, j/k, visual-line select (V) + y/Y yank. Populated from the cluster's
+	// log file while the panel is open.
+	logView   logview.Model
+	logHeight int // visible content lines in the log panel (set by the layout)
 
 	// autoShownErrors tracks clusters whose logs were auto-opened because they
 	// entered the "failed" state, so we don't force the panel back open every
@@ -130,6 +156,23 @@ func (m ClusterListModel) Update(msg tea.Msg) (ClusterListModel, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
+		// While the log panel is open it owns the keyboard: the neovim-style pager
+		// handles scrolling, gg/G, j/k, visual-line select (V) and y/Y yank.
+		if m.showLogs {
+			out := m.logView.HandleKey(msg.String())
+			if out.Close {
+				m.showLogs = false
+				m.selectedCluster = ""
+				m.copyNotice = ""
+				return m, nil
+			}
+			if out.CopyText != "" {
+				m.copyNotice = copyNoticeFor(out.CopyText)
+				return m, copyTextCmd(out.CopyText)
+			}
+			return m, nil
+		}
+
 		switch msg.String() {
 		case "ctrl+x":
 			// Navigate to credentials management
@@ -188,35 +231,32 @@ func (m ClusterListModel) Update(msg tea.Msg) (ClusterListModel, tea.Cmd) {
 				}
 			}
 
+		case "a":
+			// Abort an in-flight deploy for the selected cluster.
+			if len(m.clusterNames) > 0 {
+				selectedRow := m.table.Cursor()
+				if selectedRow < len(m.clusterNames) {
+					clusterName := m.clusterNames[selectedRow]
+					if deployMgr.requestAbort(clusterName) {
+						updateClusterStatus(clusterName, "aborting")
+					}
+					return m, m.loadClusters()
+				}
+			}
+
 		case "r":
 			// Manual refresh
 			return m, m.loadClusters()
 
 		case "enter":
-			// Toggle log viewing for selected cluster
+			// Open the log pager for the selected cluster (closing is handled by
+			// the pager itself via esc/q/enter once it owns the keyboard).
 			if len(m.clusterNames) > 0 {
 				selectedRow := m.table.Cursor()
 				if selectedRow < len(m.clusterNames) {
-					clusterName := m.clusterNames[selectedRow]
-					if m.showLogs && m.selectedCluster == clusterName {
-						// Hide logs if already showing
-						m.showLogs = false
-						m.selectedCluster = ""
-						m.copyNotice = ""
-					} else {
-						// Show logs for this cluster
-						m.showLogs = true
-						m.selectedCluster = clusterName
-						m.copyNotice = ""
-					}
+					m.openLogs(m.clusterNames[selectedRow])
 					return m, nil
 				}
-			}
-
-		case "y":
-			// Copy the visible cluster's full deployment log to the clipboard.
-			if m.showLogs && m.selectedCluster != "" {
-				return m, copyLogsCmd(m.selectedCluster)
 			}
 		}
 
@@ -229,6 +269,9 @@ func (m ClusterListModel) Update(msg tea.Msg) (ClusterListModel, tea.Cmd) {
 		m.clusterNames = msg.names
 		m.updateTable()
 		m.autoShowFailedLogs()
+		// Keep the open log pager fed with the latest output (tail-follow keeps
+		// it pinned to the bottom unless the user has scrolled up).
+		m.reloadLogLines()
 		return m, nil
 
 	case refreshTickMsg:
@@ -360,17 +403,118 @@ func copyLogsCmd(clusterName string) tea.Cmd {
 	}
 }
 
+// copyNoticeFor builds the transient "copied N lines" message for a yank.
+func copyNoticeFor(text string) string {
+	if text == "" {
+		return "nothing to copy"
+	}
+	return fmt.Sprintf("copied %d line(s) to clipboard", strings.Count(text, "\n")+1)
+}
+
+// copyTextCmd places the given text on the system clipboard (OSC52).
+func copyTextCmd(text string) tea.Cmd {
+	return func() tea.Msg {
+		copyToClipboard(text)
+		return logsCopiedMsg{notice: copyNoticeFor(text)}
+	}
+}
+
 // ShowLogsFor opens the log panel for the named cluster and moves the table
 // cursor to it. Used when a cluster is selected from the tree explorer.
 func (m *ClusterListModel) ShowLogsFor(name string) {
-	m.selectedCluster = name
-	m.showLogs = true
+	m.openLogs(name)
 	for i, n := range m.clusterNames {
 		if n == name {
 			m.table.SetCursor(i)
 			break
 		}
 	}
+}
+
+// openLogs starts a fresh log-pager session for the named cluster.
+func (m *ClusterListModel) openLogs(name string) {
+	m.selectedCluster = name
+	m.showLogs = true
+	m.copyNotice = ""
+	m.logView = logview.New()
+	if m.logHeight > 0 {
+		m.logView.SetHeight(m.logHeight)
+	}
+	m.reloadLogLines()
+}
+
+// reloadLogLines refreshes the pager with the cluster's current log file. A no-op
+// when the panel is closed. Tail-follow (handled by logview) keeps the view at
+// the bottom unless the user has scrolled up.
+func (m *ClusterListModel) reloadLogLines() {
+	if !m.showLogs || m.selectedCluster == "" {
+		return
+	}
+	data, err := os.ReadFile(fmt.Sprintf("logs/%s.log", m.selectedCluster))
+	if err != nil {
+		m.logView.SetLines([]string{"No logs available yet..."})
+		return
+	}
+	raw := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	lines := make([]string, len(raw))
+	for i, l := range raw {
+		lines[i] = sanitizeLogLine(l)
+	}
+	m.logView.SetLines(lines)
+}
+
+// SetLogHeight tells the pager how many content lines the panel shows, so paging
+// motions (ctrl-d/u/f/b) and scrolling match the rendered window.
+func (m *ClusterListModel) SetLogHeight(n int) {
+	m.logHeight = n
+	if m.showLogs {
+		m.logView.SetHeight(n)
+	}
+}
+
+// LogPanelView renders the log pager panel (title, help, cursor/selection-styled
+// lines) for the log-viewing region.
+func (m ClusterListModel) LogPanelView(width, height int) string {
+	panelStyle := lipgloss.NewStyle().
+		Width(width).
+		Height(height).
+		Background(lipgloss.Color("234")).
+		Foreground(lipgloss.Color("250")).
+		Padding(0, 1).
+		BorderStyle(lipgloss.NormalBorder()).
+		BorderForeground(lipgloss.Color("62")).
+		BorderTop(true)
+
+	titleStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("86"))
+	faint := lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Faint(true)
+
+	help := " • j/k move • gg/G top/bottom • V select • y yank • Y all • esc hide"
+	if m.logView.Mode() == logview.ModeVisualLine {
+		help = " • VISUAL: j/k extend • y yank selection • esc cancel"
+	}
+	title := titleStyle.Render(fmt.Sprintf("Logs: %s", m.selectedCluster)) + faint.Render(help)
+	if m.copyNotice != "" {
+		title += lipgloss.NewStyle().Foreground(lipgloss.Color("82")).Bold(true).Render("  ✓ " + m.copyNotice)
+	}
+
+	cursorStyle := lipgloss.NewStyle().Background(lipgloss.Color("238")).Foreground(lipgloss.Color("231"))
+	selStyle := lipgloss.NewStyle().Background(lipgloss.Color("24")).Foreground(lipgloss.Color("231"))
+
+	var b strings.Builder
+	b.WriteString(title + "\n")
+	for _, ln := range m.logView.VisibleLines() {
+		text := ln.Text
+		switch {
+		case ln.Cursor:
+			b.WriteString(cursorStyle.Render("▶ " + text))
+		case ln.Selected:
+			b.WriteString(selStyle.Render("  " + text))
+		default:
+			b.WriteString("  " + text)
+		}
+		b.WriteString("\n")
+	}
+	return panelStyle.Render(b.String())
 }
 
 // autoShowFailedLogs opens the log panel automatically for a cluster that has

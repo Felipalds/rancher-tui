@@ -27,6 +27,19 @@ func TestClustersConfig_AddAndGet(t *testing.T) {
 	assert.False(t, got.UpdatedAt.IsZero(), "UpdatedAt should be set")
 }
 
+func TestClustersConfig_IsActive(t *testing.T) {
+	cfg := &ClustersConfig{Clusters: map[string]*ClusterConfig{
+		"creating": {Status: "creating"},
+		"running":  {Status: "running"},
+		"failed":   {Status: "failed"},
+	}}
+
+	assert.True(t, cfg.IsActive("creating"), "a deploying cluster is active")
+	assert.True(t, cfg.IsActive("running"), "a live cluster is active")
+	assert.False(t, cfg.IsActive("failed"), "a failed cluster is not active (retry allowed)")
+	assert.False(t, cfg.IsActive("missing"), "an unknown name is not active")
+}
+
 func TestClustersConfig_GetNotFound(t *testing.T) {
 	cfg := &ClustersConfig{Clusters: make(map[string]*ClusterConfig)}
 

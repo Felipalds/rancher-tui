@@ -25,8 +25,12 @@ type AMIsConfig struct {
 // table was hand-curated and several entries pointed at the wrong OS (e.g.
 // the Ubuntu 22.04 us-west-2 AMI actually launched Amazon Linux). Users
 // can extend this list via the AMIs management screen or by editing
-// amis.yaml directly. See feats/4-dynamic-ami-lookup.md for the planned
-// fix that replaces this static table with Terraform data lookups.
+// amis.yaml directly.
+//
+// NOTE: As of feats/x-(completed)-dynamic-ami-lookup.md the create form no
+// longer depends on this table — AWS AMIs are resolved per-region at apply time
+// from the distro catalog (internal/providers/aws/distros.go). This table and
+// its management screen remain only as an optional override surface.
 func DefaultAMIs() *AMIsConfig {
 	entries := []AMIEntry{
 		{Distro: "Ubuntu 22.04 LTS", Region: "us-west-2", AMIID: "ami-0640ac12c85f21746"},

@@ -18,6 +18,7 @@ const (
 	StateHelp
 	StateQuitting
 	StateDashboard
+	StateSavedClustersList
 )
 
 // String returns the string representation of the state
@@ -47,6 +48,8 @@ func (s AppState) String() string {
 		return "Edit AMI"
 	case StateUpgradeForm:
 		return "Upgrade Rancher"
+	case StateSavedClustersList:
+		return "Saved Clusters"
 	case StateHelp:
 		return "Help"
 	case StateQuitting:

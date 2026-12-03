@@ -1,12 +1,15 @@
 package workflow
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Felipalds/rancher-tui/internal/config"
@@ -22,6 +25,12 @@ type ModularRunner struct {
 	Logger       *zap.Logger
 	Provider     core.Provider
 	Orchestrator core.Orchestrator
+	// Out receives the live, streamed output of shelled-out commands (tofu,
+	// ansible-playbook). When nil, runCommand resolves os.Stdout at call time so
+	// it follows the pipe the TUI swaps in during a deploy (do NOT snapshot
+	// os.Stdout at construction — that captures the real terminal and corrupts the
+	// Bubbletea UI). Set explicitly in tests to assert streaming behavior.
+	Out io.Writer
 }
 
 // NewModularRunner creates a new runner from configuration
@@ -49,17 +58,23 @@ func NewModularRunner(cfg *config.Config, registry *core.Registry) (*ModularRunn
 		Logger:       logger,
 		Provider:     provider,
 		Orchestrator: orchestrator,
+		// Out is intentionally left nil: runCommand resolves os.Stdout at call
+		// time so it picks up the pipe that the TUI swaps in during a deploy
+		// (runDeploymentWithLogging). Snapshotting os.Stdout here would capture the
+		// real terminal and paint command output on top of the Bubbletea UI.
 	}, nil
 }
 
 // Run executes the deployment workflow
-func (r *ModularRunner) Run() error {
-	return r.RunWithBuildDir("build")
+func (r *ModularRunner) Run(ctx context.Context) error {
+	return r.RunWithBuildDir(ctx, "build")
 }
 
-// RunWithBuildDir executes the deployment workflow with a custom build directory
-func (r *ModularRunner) RunWithBuildDir(buildDir string) error {
-	ctx := context.Background()
+// RunWithBuildDir executes the deployment workflow with a custom build directory.
+// The context cancels the whole deploy: the running tofu/ssh/ansible process is
+// signalled and the pipeline returns ctx.Err() so callers can mark the deploy
+// aborted (used by delete-while-deploying and the explicit abort action).
+func (r *ModularRunner) RunWithBuildDir(ctx context.Context, buildDir string) error {
 
 	// Ensure build directory exists
 	if err := os.MkdirAll(buildDir, 0755); err != nil {
@@ -92,13 +107,14 @@ func (r *ModularRunner) RunWithBuildDir(buildDir string) error {
 
 	// Step 2: Initialize infrastructure tool (Terraform/Tofu)
 	fmt.Println("Initializing OpenTofu...")
-	if err := r.runCommand("tofu", []string{"init"}, buildDir); err != nil {
+	if err := r.runCommand(ctx, "tofu", []string{"init"}, buildDir); err != nil {
 		return err
 	}
 
-	// Step 3: Apply infrastructure
+	// Step 3: Apply infrastructure. -lock-timeout lets a brief, legitimately-held
+	// state lock clear instead of failing instantly.
 	fmt.Println("Applying OpenTofu plan (this may take a while)...")
-	if err := r.runCommand("tofu", []string{"apply", "-auto-approve"}, buildDir); err != nil {
+	if err := r.runCommand(ctx, "tofu", []string{"apply", "-auto-approve", "-lock-timeout=120s"}, buildDir); err != nil {
 		return err
 	}
 
@@ -140,13 +156,13 @@ func (r *ModularRunner) RunWithBuildDir(buildDir string) error {
 
 	// Step 7: Wait for SSH
 	fmt.Println("Waiting for SSH to be available on all instances...")
-	if err := r.waitForSSH(outputs.InstanceIPs); err != nil {
+	if err := r.waitForSSH(ctx, outputs.InstanceIPs); err != nil {
 		return fmt.Errorf("failed waiting for SSH: %w", err)
 	}
 
 	// Step 8: Run playbook
 	fmt.Println("Running Ansible Playbook...")
-	if err := r.runCommand("ansible-playbook", []string{"-i", "hosts.ini", "site.yml"}, buildDir); err != nil {
+	if err := r.runCommand(ctx, "ansible-playbook", []string{"-i", "hosts.ini", "site.yml"}, buildDir); err != nil {
 		return err
 	}
 
@@ -240,12 +256,38 @@ func (r *ModularRunner) mergeOrchestratorConfig() map[string]interface{} {
 }
 
 // runCommand executes a command
-func (r *ModularRunner) runCommand(name string, args []string, dir string) error {
-	cmd := exec.Command(name, args...)
+func (r *ModularRunner) runCommand(ctx context.Context, name string, args []string, dir string) error {
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
+	// On cancel, signal the process (SIGINT) rather than SIGKILL so tofu can
+	// release its state lock and ansible can exit cleanly; escalate to kill if
+	// it doesn't stop within the grace window.
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = 30 * time.Second
 
-	output, err := cmd.CombinedOutput()
-	outputStr := string(output)
+	// Ask ansible/python to flush line-by-line so the long, otherwise-silent
+	// Ansible phase (RKE2 + Rancher install, several minutes) streams to the live
+	// log instead of appearing frozen until the process exits. Deliberately do NOT
+	// force color: the output is captured into a file and re-rendered by the TUI's
+	// own styler, so injected ANSI escapes would corrupt the log panel layout.
+	cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1")
+
+	// Stream output live to r.Out (the TUI captures os.Stdout into the per-cluster
+	// log) while also teeing into a buffer for the on-failure error dump. Using a
+	// MultiWriter instead of CombinedOutput() is what makes the phase visible as
+	// it runs rather than only after it finishes.
+	out := r.Out
+	if out == nil {
+		out = os.Stdout
+	}
+	var buf bytes.Buffer
+	sink := io.MultiWriter(out, &buf)
+	cmd.Stdout = sink
+	cmd.Stderr = sink
+
+	err := cmd.Run()
+	output := buf.Bytes()
+	outputStr := buf.String()
 
 	r.Logger.Info("Executed command",
 		zap.String("command", name),
@@ -279,7 +321,7 @@ func (r *ModularRunner) runCommand(name string, args []string, dir string) error
 // key file so a missing/typo'd path fails immediately with a clear message
 // instead of after 5 minutes of opaque retries, and surfaces the actual ssh
 // stderr on the first/last attempts so the user can debug auth failures.
-func (r *ModularRunner) waitForSSH(ips []string) error {
+func (r *ModularRunner) waitForSSH(ctx context.Context, ips []string) error {
 	maxRetries := 30
 	retryDelay := 10
 
@@ -292,47 +334,84 @@ func (r *ModularRunner) waitForSSH(ips []string) error {
 			keyPath, r.Config.SSHPrivateKeyPath, err)
 	}
 
+	// Probe every node concurrently: one unreachable node (e.g. a bad instance or
+	// a security group blocking port 22) no longer blocks the others for minutes.
+	var wg sync.WaitGroup
+	errs := make([]error, len(ips))
 	for i, ip := range ips {
-		fmt.Printf("  [%d/%d] Waiting for SSH on %s...\n", i+1, len(ips), ip)
+		wg.Add(1)
+		go func(i int, ip string) {
+			defer wg.Done()
+			errs[i] = r.waitForSSHNode(ctx, keyPath, ip, i, len(ips), maxRetries, retryDelay)
+		}(i, ip)
+	}
+	wg.Wait()
 
-		for retry := 0; retry < maxRetries; retry++ {
-			cmd := exec.Command("ssh",
-				"-o", "StrictHostKeyChecking=no",
-				"-o", "UserKnownHostsFile=/dev/null",
-				"-o", "ConnectTimeout=5",
-				"-o", "BatchMode=yes",
-				"-i", keyPath,
-				fmt.Sprintf("%s@%s", r.Config.SSHUser, ip),
-				"echo 'SSH Ready'",
-			)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 
-			output, err := cmd.CombinedOutput()
-			if err == nil && strings.Contains(string(output), "SSH Ready") {
-				fmt.Printf("  [%d/%d] ✓ SSH ready on %s\n", i+1, len(ips), ip)
-				break
-			}
-
-			if retry < maxRetries-1 {
-				fmt.Printf("  [%d/%d] SSH not ready on %s, retrying in %ds (attempt %d/%d)\n",
-					i+1, len(ips), ip, retryDelay, retry+1, maxRetries)
-				// Show the actual ssh output on the first attempt and every 5th
-				// retry so the user can see the underlying reason (wrong user,
-				// missing key, permission denied, etc.) instead of just "not ready".
-				if retry == 0 || retry%5 == 4 {
-					trimmed := strings.TrimSpace(string(output))
-					if trimmed != "" {
-						fmt.Printf("      ssh: %s\n", firstNonEmptyLine(trimmed))
-					}
-				}
-				time.Sleep(time.Duration(retryDelay) * time.Second)
-			} else {
-				return fmt.Errorf("SSH not available on %s after %d attempts: %s",
-					ip, maxRetries, firstNonEmptyLine(strings.TrimSpace(string(output))))
-			}
+	var unreachable []string
+	for i, err := range errs {
+		if err != nil {
+			unreachable = append(unreachable, ips[i])
 		}
+	}
+	if len(unreachable) > 0 {
+		return fmt.Errorf("SSH never became available on %d/%d node(s): %s",
+			len(unreachable), len(ips), strings.Join(unreachable, ", "))
 	}
 
 	fmt.Println("✓ All instances are ready for provisioning")
+	return nil
+}
+
+// waitForSSHNode polls a single node until SSH answers, the retries run out, or
+// the context is cancelled. Returns nil once reachable.
+func (r *ModularRunner) waitForSSHNode(ctx context.Context, keyPath, ip string, idx, total, maxRetries, retryDelay int) error {
+	fmt.Printf("  [%d/%d] Waiting for SSH on %s...\n", idx+1, total, ip)
+
+	for retry := 0; retry < maxRetries; retry++ {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		cmd := exec.CommandContext(ctx, "ssh",
+			"-o", "StrictHostKeyChecking=no",
+			"-o", "UserKnownHostsFile=/dev/null",
+			"-o", "ConnectTimeout=5",
+			"-o", "BatchMode=yes",
+			"-i", keyPath,
+			fmt.Sprintf("%s@%s", r.Config.SSHUser, ip),
+			"echo 'SSH Ready'",
+		)
+
+		output, err := cmd.CombinedOutput()
+		if err == nil && strings.Contains(string(output), "SSH Ready") {
+			fmt.Printf("  [%d/%d] ✓ SSH ready on %s\n", idx+1, total, ip)
+			return nil
+		}
+
+		if retry < maxRetries-1 {
+			fmt.Printf("  [%d/%d] SSH not ready on %s, retrying in %ds (attempt %d/%d)\n",
+				idx+1, total, ip, retryDelay, retry+1, maxRetries)
+			// Surface the underlying ssh output on the first attempt and every 5th
+			// retry (wrong user, missing key, permission denied, timed out, …).
+			if retry == 0 || retry%5 == 4 {
+				if trimmed := strings.TrimSpace(string(output)); trimmed != "" {
+					fmt.Printf("      ssh: %s\n", firstNonEmptyLine(trimmed))
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Duration(retryDelay) * time.Second):
+			}
+		} else {
+			return fmt.Errorf("SSH not available on %s after %d attempts: %s",
+				ip, maxRetries, firstNonEmptyLine(strings.TrimSpace(string(output))))
+		}
+	}
 	return nil
 }
 

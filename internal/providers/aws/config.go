@@ -11,12 +11,19 @@ type AWSConfig struct {
 	Region          string
 	SubnetID        string
 	SecurityGroupID string
-	AMI             string
-	InstanceType    string
-	RootVolumeSize  int
-	SSHKeyName      string
-	NodePrefix      string
-	InstanceCount   int
+	// AMI, when set, is an explicit image override and wins over Distro. Leave
+	// it empty to resolve the image at apply time via a data "aws_ami" lookup.
+	AMI string
+	// Distro is the selected distribution display name (see distros.go). It
+	// drives AMIOwner/AMINamePattern for the dynamic lookup.
+	Distro         string
+	AMIOwner       string
+	AMINamePattern string
+	InstanceType   string
+	RootVolumeSize int
+	SSHKeyName     string
+	NodePrefix     string
+	InstanceCount  int
 }
 
 // FromMap creates AWSConfig from a map
@@ -38,6 +45,9 @@ func (c *AWSConfig) FromMap(m map[string]interface{}) {
 	}
 	if v, ok := m["ami"].(string); ok {
 		c.AMI = v
+	}
+	if v, ok := m["distro"].(string); ok {
+		c.Distro = v
 	}
 	if v, ok := m["instance_type"].(string); ok {
 		c.InstanceType = v
@@ -69,9 +79,17 @@ func (c *AWSConfig) FromMap(m map[string]interface{}) {
 	if c.RootVolumeSize == 0 {
 		c.RootVolumeSize = 20
 	}
+	// Image resolution: an explicit AMI override always wins. Otherwise resolve
+	// the image at apply time from the selected distro (defaulting to Ubuntu),
+	// populating the owner/name-pattern the data "aws_ami" lookup needs.
 	if c.AMI == "" {
-		// Default to Ubuntu 22.04 LTS in us-west-2
-		c.AMI = "ami-0c58b2975bef51185"
+		if c.Distro == "" {
+			c.Distro = DefaultDistroName
+		}
+		if d, ok := FindDistro(c.Distro); ok {
+			c.AMIOwner = d.Owner
+			c.AMINamePattern = d.NamePattern
+		}
 	}
 	if c.NodePrefix == "" {
 		c.NodePrefix = "k8s-node"
@@ -79,6 +97,21 @@ func (c *AWSConfig) FromMap(m map[string]interface{}) {
 	if c.InstanceCount == 0 {
 		c.InstanceCount = 1
 	}
+}
+
+// UseAMILookup reports whether the Terraform template should resolve the AMI
+// dynamically (true) or use the explicit AMI override (false).
+func (c AWSConfig) UseAMILookup() bool {
+	return c.AMI == "" && c.AMINamePattern != ""
+}
+
+// AMIReference returns the HCL expression for the instance's ami argument:
+// the data-source lookup when dynamic, otherwise the quoted override ID.
+func (c AWSConfig) AMIReference() string {
+	if c.UseAMILookup() {
+		return "data.aws_ami.selected.id"
+	}
+	return `"` + c.AMI + `"`
 }
 
 // GetRequiredFields returns the form fields for AWS configuration
@@ -121,11 +154,18 @@ func GetRequiredFields() []core.FormField {
 			Type:        "string",
 		},
 		{
-			Name:        "ami",
-			Label:       "AMI ID",
-			Description: "Amazon Machine Image ID (defaults to Ubuntu 22.04)",
+			Name:        "distro",
+			Label:       "OS Distribution",
+			Description: "Distribution to launch; its AMI is resolved per-region at apply time",
 			Required:    false,
-			Default:     "ami-0c58b2975bef51185",
+			Default:     DefaultDistroName,
+			Type:        "string",
+		},
+		{
+			Name:        "ami",
+			Label:       "AMI ID (override)",
+			Description: "Optional explicit AMI ID; overrides the distro lookup when set",
+			Required:    false,
 			Type:        "string",
 		},
 		{
@@ -151,7 +191,7 @@ func GetRequiredFields() []core.FormField {
 func GetDefaultConfig() map[string]interface{} {
 	return map[string]interface{}{
 		"region":           "us-east-1",
-		"ami":              "ami-0c58b2975bef51185",
+		"distro":           DefaultDistroName,
 		"instance_type":    "t3.xlarge",
 		"root_volume_size": 20,
 	}

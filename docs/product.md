@@ -4,6 +4,22 @@
 
 rancher-tui automates Kubernetes cluster deployment on cloud infrastructure. It targets engineers who need to quickly spin up RKE2/K3s clusters with Rancher for development, testing, or demos — without manually writing Terraform and Ansible.
 
+### Next identity: the live TUI client for Rancher
+
+The project is growing from a one-shot *deployer* into **the terminal UI for Rancher itself** —
+a k9s/neovim-class client that connects to a running Rancher and lets you see and control what
+it manages. **Rancher stays the backend.** The deployer becomes the day-0 bootstrap path.
+
+Locked scope (for now): **create + manage Rancher**, **connect to an existing Rancher** and
+manage it, **create Harvester** clusters (create-only — no Harvester management yet).
+**Auth / session / multi-server is deferred**; early milestones use a single Rancher + a
+token/kubeconfig from env or config. The non-negotiable UX spine is **live views — sortable,
+filterable, watch-backed, with context actions** — neovim-style navigation, and **YAML edited
+in neovim**.
+
+See `feats/6-rancher-control-plane-tui.md` (vision), `feats/rancher-features-todo.md`
+(prioritized build order), and `LEARN/` (Steve `/v1` and Norman `/v3` background).
+
 ## Scope
 
 - **Cloud providers**: AWS EC2 (extensible to Azure, GCP, vSphere)
@@ -131,10 +147,19 @@ Phased transformation into a TUI for the whole Rancher product family
       Harvester + Vagrant/libvirt scaffolding
 - [ ] **Phase 2:** full Harvester installs — cloud and local via Vagrant/libvirt
       (see `feats/2-harvester-vagrant.md`)
-- [ ] Longhorn distributed storage management
-- [ ] Observability stack (Rancher monitoring / Prometheus, Grafana)
-- [ ] Production vs. test environment presets
-- [ ] Error status for resumable deploys (continue after partial failure)
-- [ ] New cloud providers (Azure, GCP, vSphere)
-- [ ] Cluster scaling (add/remove nodes post-deploy)
-- [ ] Import existing clusters
+
+### Live-client roadmap (becoming Rancher's TUI)
+
+The detailed, prioritized build order lives in **`feats/rancher-features-todo.md`** (Milestones
+0→7). Summary:
+
+- [ ] **M0 — Foundations:** Rancher client (`internal/rancher/`), schema-driven tables,
+      watch cache, live/sortable/filterable views, neovim command palette, YAML-in-neovim edit
+- [ ] **M1 — Create Rancher** (bootstrap) and auto-connect the TUI to it
+- [ ] **M2 — Create Harvester** (create-only; finish the libvirt ISO path)
+- [ ] **M3 — Live Kubernetes views** (k9s core: pods/deploy/nodes/events/logs, any CRD)
+- [ ] **M4 — Act on Kubernetes** (edit/delete/scale/exec/port-forward/drain)
+- [ ] **M5 — Rancher management** (clusters, import, nodes, projects, users/RBAC, settings)
+- [ ] **M6 — Apps, catalogs & Fleet** (Helm install/upgrade/rollback, GitOps)
+- [ ] **M7 — Pro TUI polish** (buffers/splits, marks, themes, user keymaps, `:help`)
+- [ ] **Deferred:** auth / session / multi-server; Harvester management; packaging & CI

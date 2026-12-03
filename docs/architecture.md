@@ -40,6 +40,199 @@ rancher-tui follows a **Provider/Orchestrator** pattern. Cloud providers (AWS) h
       +---------+  +-----------+
 ```
 
+## Target Architecture (live Rancher client)
+
+The current architecture (above) is the **day-0 deployer**. The project is adding its primary
+mode: a **live client for a running Rancher** (k9s/neovim-class). Rancher is the backend; the
+TUI reads and controls what it manages, and the deployer is demoted to the bootstrap path.
+(Vision: `feats/6-rancher-control-plane-tui.md`; build order: `feats/rancher-features-todo.md`;
+API background: `LEARN/`.)
+
+**Shape: one process, no daemon.** Like k9s, rancher-tui is a single binary. It keeps an
+in-memory cache fed by a watch websocket; the *authoritative* state lives in Rancher (which is
+itself the stateful server), so we don't run a resident daemon. Long-running **create** jobs
+(tofu/ansible/ISO) get **durable on-disk job state + detached workers** so they survive the UI
+closing — the one place persistence is needed. (See ADRs below.)
+
+### Component diagram
+
+```
+╔══════════════════════════════════════════════════════════════════════════════╗
+║                         TERMINAL  —  keyboard-first user                        ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+                      │ keypresses                       ▲ rendered frames
+                      ▼                                  │
+┌────────────────────────────────────────────────────────────────────────────────┐
+│  TUI LAYER   (internal/tui)                                                       │
+│                                                                                  │
+│  ┌───────────────┐  ┌────────────────────┐  ┌────────────────────────────────┐  │
+│  │ Root model /  │  │ Keymap engine      │  │ Layout                         │  │
+│  │ state machine │  │ (tui/keymap)       │  │ header · content · footer ·    │  │
+│  │ (root.go)     │  │ nvim resolver,     │  │ log panel  (layout.go)         │  │
+│  │ routes states │  │ which-key, palette │  └────────────────────────────────┘  │
+│  └───────────────┘  │ `:` `/` leader     │  ┌────────────────────────────────┐  │
+│  ┌───────────────┐  └────────────────────┘  │ YAML edit bridge               │  │
+│  │ Views         │  ┌────────────────────┐  │ spawn $EDITOR/neovim → diff →   │  │
+│  │ dashboard,    │  │ Live table widget  │  │ PUT/PATCH back                 │  │
+│  │ forms, modals,│  │ sort/filter/page,  │  └────────────────────────────────┘  │
+│  │ detail/logs   │  │ renders FROM store,│  ┌────────────────────────────────┐  │
+│  │ (views/*)     │  │ actions from links │  │ Theme / status line            │  │
+│  └───────────────┘  └────────────────────┘  └────────────────────────────────┘  │
+└────────────────────────────────────────────────────────────────────────────────┘
+        │ typed commands (jump/list/edit/act/create)        ▲ tea.Msg (deltas, results)
+        ▼                                                   │
+┌────────────────────────────────────────────────────────────────────────────────┐
+│  RANCHER CLIENT LAYER   (internal/rancher)                                        │
+│                                                                                  │
+│  ┌──────────────────────────────┐     ┌────────────────────────────────────┐    │
+│  │ Client façade                 │     │ Watch engine (rancher/watch)       │    │
+│  │ • Steve client   (/v1)        │     │ • subscribe mgr (/v1/subscribe ws) │    │
+│  │ • Norman client  (/v3)        │◄───▶│ • resource store (in-mem cache,    │    │
+│  │ • cluster-proxy router        │     │   keyed by id, tracks revision)    │    │
+│  │   (/k8s/clusters/<id>/v1)     │     │ • delta → tea.Msg bridge           │    │
+│  │ • Target (Rancher | Harvester)│     │ • reconnect: backoff + resume      │    │
+│  └──────────────────────────────┘     └────────────────────────────────────┘    │
+│  ┌──────────────────────────────┐     ┌────────────────────────────────────┐    │
+│  │ Schema registry               │     │ Transport                          │    │
+│  │ /v1 & /v3 schemas → columns,  │     │ net/http, TLS verify, retry/       │    │
+│  │ verbs, links, actions         │     │ backoff, rate-limit, auth injector │    │
+│  └──────────────────────────────┘     └────────────────────────────────────┘    │
+│                        ┌──────────────────────────────┐                          │
+│                        │ Auth provider  (⏸ deferred)  │ token/kubeconfig from    │
+│                        │                               │ env or config for now    │
+│                        └──────────────────────────────┘                          │
+└────────────────────────────────────────────────────────────────────────────────┘
+   │ /v3 manage        │ /v1 + proxy  live k8s           │ create (day-0)
+   ▼                   ▼                                 ▼
+┌───────────────────────────────────────┐   ┌──────────────────────────────────────┐
+│  DOMAIN  (thin, schema-driven)         │   │  DAY-0 BOOTSTRAP  (existing deployer)  │
+│  • Rancher mgmt: clusters, projects,   │   │  • providers: aws, libvirt             │
+│    users/RBAC, settings, import tokens │   │  • orchestrators: rke2, k3s, docker,   │
+│    (via Norman)                        │   │    harvester                           │
+│  • K8s resources: generic, any CRD     │   │  • generator: text/template renderer   │
+│    (via Steve)                         │   │  • workflow runner (ModularRunner)     │
+│  • internal/harvester: CREATE-only     │   │  • durable JOB STATE + detached        │
+│    (isolated; mgmt later via Steve)    │   │    workers + per-cluster logs          │
+└───────────────────────────────────────┘   └──────────────────────────────────────┘
+   │                   │                                 │ tofu · ansible · virsh/qemu
+   ▼                   ▼                                 ▼
+┌────────────────────────────────────────────────────────────────────────────────┐
+│  PERSISTENCE  (local disk, 0600)                                                  │
+│  config.yaml · cloud-credentials.yaml · profiles.yaml · amis.yaml ·              │
+│  job-state records · logs/<name>.log · ~/.config/rancher-tui (keymaps/theme, later)│
+└────────────────────────────────────────────────────────────────────────────────┘
+                      │ HTTPS (/v1 /v3 /k8s), websocket (/v1/subscribe), SSH, libvirt
+                      ▼
+╔══════════════════════════════════════════════════════════════════════════════╗
+║  EXTERNAL SYSTEMS                                                               ║
+║  • Rancher server   — Steve /v1 · Norman /v3 · cluster proxy  (the backend)     ║
+║  • Downstream clusters — reached via /k8s/clusters/<id>/v1                       ║
+║  • Harvester        — created via libvirt/KVM ISO; (later) its own Steve /v1     ║
+║  • Cloud / infra    — AWS EC2 (OpenTofu), libvirt/KVM (virsh/qemu)              ║
+║  • Local tools      — $EDITOR/neovim (YAML), OS keyring (later)                  ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+```
+
+### What each component does
+
+**TUI layer (`internal/tui`)** — pure presentation + input; owns no backend state.
+
+| Component | Responsibility |
+|---|---|
+| Root model / state machine (`root.go`) | The Bubbletea `Model`. Holds current state, routes `tea.Msg`s to the active view, owns the layout. Initial state `StateDashboard`. |
+| Keymap engine (`tui/keymap`) | Pure-logic nvim resolver: key sequences → stable `CommandID`s; leader/which-key; `:` command + `/` search modes. No bubbletea dep (unit-testable). Becomes the command router for every action. |
+| Layout (`layout.go`) | Splits the screen: header / content / footer / optional log panel. Dynamic sizing. |
+| Views (`tui/views/*`) | Screens: dashboard, forms, modals, resource detail, logs. Render from data handed to them; emit commands. |
+| **Live table widget** (new) | The k9s core: renders a resource list **from the watch store**, applies sort/filter/pagination (asks the client to do it server-side), builds the context menu from each object's `links`/`actions`. ⭐ |
+| **YAML edit bridge** (new) | `e` on a resource: fetch object → write temp file → spawn `$EDITOR`/neovim → diff → `PUT`/`PATCH` back. ⭐ |
+| Theme / status line (later) | Colors; context bar (server/cluster/ns, connection health, pending ops). |
+
+**Rancher client layer (`internal/rancher`)** — the only code that talks to Rancher. A library (so a future daemon/second-UI could reuse it).
+
+| Component | Responsibility |
+|---|---|
+| Client façade | One entry point exposing Steve `/v1`, Norman `/v3`, and cluster-proxy calls. Hides URL construction. |
+| Steve client | Generic Kubernetes access: list/get/create/update/delete any type; passes `filter`/`sort`/`page`/`projectsornamespaces`; triggers `?link=`/`?action=`. |
+| Norman client | Rancher **management** objects: clusters, projects, users, roles, settings, registration tokens; actions like `generateKubeconfig`. |
+| Cluster-proxy router | Rewrites requests to `/k8s/clusters/<id>/v1` so the same Steve code works against any downstream cluster. |
+| Target abstraction | A connection = endpoint + token + kind (`Rancher` or `Harvester`). Makes "manage Harvester later" just another target. |
+| **Watch engine (`rancher/watch`)** | Opens `/v1/subscribe`, maintains the in-memory **resource store** (keyed by id, tracks `revision`), turns deltas into `tea.Msg`, reconnects with backoff and resumes from `revision`. The thing that makes views *live*. ⭐ |
+| Schema registry | Fetches `/v1/schemas` & `/v3/schemas`; derives table columns, allowed verbs, and available links/actions — so new CRDs render with zero hardcoding. |
+| Transport | `net/http` plumbing: **TLS verification on by default**, retry/backoff, client-side rate limiting, auth-header injection. |
+| Auth provider (⏸ deferred) | For now: read a token/kubeconfig from env/config. Later: login flows, OS keyring, multi-server, token lifecycle. |
+
+**Domain layer** — thin, mostly schema-driven glue between views and the client.
+
+| Component | Responsibility |
+|---|---|
+| Rancher management | Maps management views (cluster list, import, projects, users/RBAC, settings) to Norman calls. |
+| Kubernetes resources | Generic resource model over Steve; most views need no type-specific code. |
+| `internal/harvester` (isolated) | Harvester-specific knowledge. **Create-only** today; kept separate so management (via Harvester's own Steve endpoint) can be added later without a second binary. |
+
+**Day-0 bootstrap (existing, demoted)** — unchanged deployer, now one feature among many.
+
+| Component | Responsibility |
+|---|---|
+| Providers (`providers/*`) | Infra generation/apply: `aws` (OpenTofu/EC2), `libvirt` (KVM/ISO). |
+| Orchestrators (`orchestrators/*`) | K8s install via Ansible: `rke2`, `k3s`, `docker`, `harvester`. |
+| Generator (`generator`) | `text/template` renderer for Terraform + Ansible. |
+| Workflow runner (`workflow`) | `ModularRunner` deploy pipeline. |
+| **Job state + detached workers** (new/formalized) | Durable record (stage/status/hashes/timestamps) + a worker that writes `logs/<name>.log`, so a create survives the UI closing and the TUI reattaches on launch. Replaces "fire-and-forget goroutine." |
+
+**Persistence** — local files, `0600` for anything with secrets (see Config Files in CLAUDE.md).
+
+**External systems** — Rancher (Steve + Norman + proxy), downstream clusters, Harvester, cloud/libvirt infra, and local tools (`$EDITOR`, keyring later).
+
+### Key data flows (target)
+
+```
+LIVE VIEW
+  view asks client to list type T  ──►  Steve GET /v1/T?sort&filter&page
+       │                                      │
+       │  watch engine already subscribed ◄───┘ (one /v1/subscribe socket)
+       ▼
+  resource store updated by deltas  ──►  tea.Msg  ──►  live table re-renders (no polling)
+
+EDIT YAML (neovim)
+  select resource ──► client GET object ──► temp file ──► $EDITOR/neovim
+       ──► user saves ──► diff & confirm ──► client PUT/PATCH ──► watch delta ──► table updates
+
+CREATE RANCHER / HARVESTER (day-0)
+  form/wizard ──► job state written (status=creating) ──► detached worker runs
+       (tofu/ansible  or  libvirt/ISO) ──► streams logs/<name>.log
+       ──► on success: Rancher reachable ──► client auto-connects ──► live views
+  (quit the UI mid-run? job keeps going; relaunch reattaches via job state + log)
+```
+
+### Architecture decisions (ADRs — rationale in the chat history & LEARN/)
+
+- **ADR-1 — One binary, no daemon.** Rancher's Steve API is already the stateful server (it
+  holds the authoritative cache and streams deltas over `/v1/subscribe`). A client-side daemon
+  would cache a cache and add IPC, version skew, and a long-lived token surface. k9s proves a
+  single process scales. → single-process TUI; reconnect+resume handles restarts.
+- **ADR-2 — Durable job state for long-running creates.** The one thing a viewer-process can't
+  get from Rancher is "my deploy keeps running after I quit." Solve it with on-disk job records
+  + detached workers + logs, not a daemon.
+- **ADR-3 — One app, isolated Harvester.** Harvester's UI is built on the same Steve/dashboard
+  stack, so the live engine is reusable. Keep `internal/harvester` quarantined; a second
+  entrypoint later is a packaging choice, not a rewrite.
+- **ADR-4 — `internal/rancher` is a library.** Keeping the client free of TUI concerns is what
+  preserves the option to wrap it in a daemon/web UI if ADR-1 is ever revisited.
+- **ADR-5 — Schema-driven, server-side list ops.** Columns/verbs/actions come from `/schemas`
+  and objects' `links`/`actions`; filter/sort/paginate happen in Steve. New CRDs "just work";
+  the client stays thin.
+
+### Planned packages (build per `feats/rancher-features-todo.md` Milestone 0)
+
+| Package | Role | Status |
+|---|---|---|
+| `internal/rancher/` | Client façade: Steve `/v1`, Norman `/v3`, proxy, transport, schema registry | planned |
+| `internal/rancher/watch/` | `/v1/subscribe` → in-mem store → `tea.Msg` (the live engine) | planned |
+| `internal/harvester/` | Harvester create-only domain (isolated) | planned (logic exists under providers/orchestrators) |
+| `internal/tui/views/` (extend) | Live table widget, YAML-edit bridge, detail/log views | extend |
+| `internal/tui/keymap/` (extend) | Command palette / `:` jump / `/` search driving the client | extend |
+| `internal/workflow/` (extend) | Durable job state + detached workers | extend |
+
 ## Package Structure
 
 ```

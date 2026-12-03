@@ -18,7 +18,10 @@ type Profile struct {
 	Region            string `yaml:"region"`
 	SubnetID          string `yaml:"subnet_id"`
 	SecurityGroupID   string `yaml:"security_group_id"`
-	AMI               string `yaml:"ami"`
+	// Distro is the OS distribution display name (AMI resolved per-region at
+	// apply time). AMI is an optional explicit override; when set it wins.
+	Distro            string `yaml:"distro,omitempty"`
+	AMI               string `yaml:"ami,omitempty"`
 	InstanceType      string `yaml:"instance_type"`
 	SSHKeyName        string `yaml:"ssh_key_name"`
 	SSHPrivateKeyPath string `yaml:"ssh_private_key_path"`

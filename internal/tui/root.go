@@ -33,6 +33,7 @@ type RootModel struct {
 	amisList        views.AMIsListModel
 	amisForm        views.AMIsFormModel
 	upgradeForm     views.UpgradeFormModel
+	savedClusters   views.SavedClustersListModel
 	ready           bool
 
 	// Explorer tree + pane focus (nvim-style).
@@ -63,6 +64,7 @@ func NewRootModel() RootModel {
 		amisList:        views.NewAMIsListModel(),
 		amisForm:        views.NewAMIsFormModel(),
 		upgradeForm:     views.NewUpgradeFormModel(),
+		savedClusters:   views.NewSavedClustersListModel(),
 		clusterTree:     views.NewClusterTreeModel(),
 		focusPane:       paneContent,
 		ready:           false,
@@ -108,6 +110,7 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.amisList.SetSize(m.width, contentHeight)
 		m.amisForm.SetSize(m.width, contentHeight)
 		m.upgradeForm.SetSize(m.width, contentHeight)
+		m.savedClusters.SetSize(m.width, contentHeight)
 		m.clusterTree.SetSize(views.TreeWidth, contentHeight)
 
 		return m, nil
@@ -128,6 +131,16 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.help, cmd = m.help.Update(msg)
 			return m, cmd
+		}
+
+		// When the cluster-list log pager is open it owns the keyboard (neovim-style
+		// copy mode): route every key to it until it closes, so j/k, gg/G, V and
+		// y/Y aren't intercepted by the list/global bindings.
+		if m.state == views.StateClusterList {
+			if _, showing := m.clusterList.GetSelectedCluster(); showing {
+				m.clusterList, cmd = m.clusterList.Update(msg)
+				return m, cmd
+			}
 		}
 
 		// Leader (space) sequence: space then 'e' toggles the explorer tree.
@@ -218,6 +231,11 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case views.StateDashboard:
 			return m, m.dashboard.Init()
 		case views.StateCreateForm:
+			// A saved-cluster name in Data opens the form prefilled for editing.
+			if name, ok := msg.Data.(string); ok && name != "" {
+				return m, m.createForm.BeginEditSavedCluster(name)
+			}
+			m.createForm.ClearEdit()
 			return m, m.createForm.Init()
 		case views.StateDeleteConfirm:
 			m.deleteModal.SetCluster(msg.Data.(string))
@@ -272,6 +290,8 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 			return m, nil
+		case views.StateSavedClustersList:
+			return m, m.savedClusters.Init()
 		}
 		return m, nil
 
@@ -361,6 +381,8 @@ func (m RootModel) routeUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.amisForm, cmd = m.amisForm.Update(msg)
 	case views.StateUpgradeForm:
 		m.upgradeForm, cmd = m.upgradeForm.Update(msg)
+	case views.StateSavedClustersList:
+		m.savedClusters, cmd = m.savedClusters.Update(msg)
 	}
 
 	return m, cmd
@@ -406,6 +428,7 @@ func (m RootModel) View() string {
 		m.amisList.SetSize(contentWidth, contentHeight)
 		m.amisForm.SetSize(contentWidth, contentHeight)
 		m.upgradeForm.SetSize(contentWidth, contentHeight)
+		m.savedClusters.SetSize(contentWidth, contentHeight)
 	}
 
 	// Get content from active view
@@ -417,7 +440,7 @@ func (m RootModel) View() string {
 		footer = m.footer.ViewForState(m.state)
 	case views.StateClusterList:
 		// Check if logs should be shown
-		if selectedCluster, showLogs := m.clusterList.GetSelectedCluster(); showLogs {
+		if _, showLogs := m.clusterList.GetSelectedCluster(); showLogs {
 			// Log panel takes 33% of screen; shrink cluster list to fit
 			logPanelHeight := m.height / 3
 			if logPanelHeight < 6 {
@@ -429,7 +452,13 @@ func (m RootModel) View() string {
 			}
 			m.clusterList.SetSize(contentWidth, reducedHeight)
 			content = m.clusterList.View()
-			footer = m.footer.ViewWithLogs(selectedCluster, m.clusterList.GetCopyNotice())
+			// Content lines = panel height minus border (1) and title (1).
+			logLines := logPanelHeight - 2
+			if logLines < 3 {
+				logLines = 3
+			}
+			m.clusterList.SetLogHeight(logLines)
+			footer = m.clusterList.LogPanelView(m.width, logPanelHeight)
 		} else {
 			// No logs: cluster list gets full content area
 			fullHeight := m.height - headerHeight - footerBarHeight
@@ -468,6 +497,9 @@ func (m RootModel) View() string {
 		footer = m.footer.ViewForState(m.state)
 	case views.StateUpgradeForm:
 		content = m.upgradeForm.View()
+		footer = m.footer.ViewForState(m.state)
+	case views.StateSavedClustersList:
+		content = m.savedClusters.View()
 		footer = m.footer.ViewForState(m.state)
 	default:
 		content = fmt.Sprintf("State: %s (not implemented)", m.state)

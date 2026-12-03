@@ -26,6 +26,7 @@ type keyMap struct {
 	Delete  key.Binding
 	Refresh key.Binding
 	Upgrade key.Binding
+	Abort   key.Binding
 	Help    key.Binding
 	Quit    key.Binding
 }
@@ -82,6 +83,10 @@ var (
 		Upgrade: key.NewBinding(
 			key.WithKeys("u"),
 			key.WithHelp("u", "upgrade"),
+		),
+		Abort: key.NewBinding(
+			key.WithKeys("a"),
+			key.WithHelp("a", "abort deploy"),
 		),
 		Back: key.NewBinding(
 			key.WithKeys("ctrl+x", "ctrl+p", "ctrl+a"),
@@ -169,8 +174,8 @@ var (
 			key.WithHelp("↓/tab/◀/▶", "navigate/select"),
 		),
 		Enter: key.NewBinding(
-			key.WithKeys("enter", "ctrl+p"),
-			key.WithHelp("enter/ctrl+p", "submit/profile"),
+			key.WithKeys("enter", "ctrl+p", "ctrl+s"),
+			key.WithHelp("enter/ctrl+p/ctrl+s", "submit/load/save profile"),
 		),
 		Back: key.NewBinding(
 			key.WithKeys("esc"),
@@ -337,6 +342,41 @@ var (
 		),
 	}
 
+	savedClustersListKeys = keyMap{
+		Up: key.NewBinding(
+			key.WithKeys("up", "k"),
+			key.WithHelp("↑/k", "up"),
+		),
+		Down: key.NewBinding(
+			key.WithKeys("down", "j"),
+			key.WithHelp("↓/j", "down"),
+		),
+		Enter: key.NewBinding(
+			key.WithKeys("enter"),
+			key.WithHelp("enter", "deploy"),
+		),
+		New: key.NewBinding(
+			key.WithKeys("e"),
+			key.WithHelp("e", "edit"),
+		),
+		Delete: key.NewBinding(
+			key.WithKeys("d", "x"),
+			key.WithHelp("d", "delete"),
+		),
+		Back: key.NewBinding(
+			key.WithKeys("esc"),
+			key.WithHelp("esc", "back"),
+		),
+		Help: key.NewBinding(
+			key.WithKeys("?"),
+			key.WithHelp("?", "help"),
+		),
+		Quit: key.NewBinding(
+			key.WithKeys("ctrl+c"),
+			key.WithHelp("ctrl+c", "quit"),
+		),
+	}
+
 	deleteModalKeys = keyMap{
 		Enter: key.NewBinding(
 			key.WithKeys("y", "enter"),
@@ -409,6 +449,8 @@ func (f FooterModel) ViewForStateWithError(state views.AppState, errMsg string) 
 		km = amisFormKeys
 	case views.StateUpgradeForm:
 		km = upgradeFormKeys
+	case views.StateSavedClustersList:
+		km = savedClustersListKeys
 	default:
 		km = clusterListKeys
 	}
@@ -435,7 +477,7 @@ func renderBindings(km keyMap) string {
 
 	all := []key.Binding{
 		km.Up, km.Down, km.Enter, km.New, km.Delete,
-		km.Refresh, km.Upgrade, km.Back, km.Help, km.Quit,
+		km.Refresh, km.Upgrade, km.Abort, km.Back, km.Help, km.Quit,
 	}
 
 	var parts []string

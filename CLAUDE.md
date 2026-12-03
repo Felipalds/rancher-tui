@@ -8,6 +8,24 @@ clusters with Rancher on AWS EC2; Harvester (cloud + local via Vagrant/libvirt) 
 products are being added incrementally — see `feats/rancher-tui-transformation.md`.
 Tech stack: Go 1.24, Bubbletea TUI, OpenTofu IaC, Ansible config management, AWS provider.
 
+### Direction (where this is going)
+
+The project is pivoting from a one-shot *deployer* into **the live TUI client for Rancher**
+(k9s/neovim-class): connect to a running Rancher and see/control what it manages, with the
+deployer demoted to the day-0 bootstrap path. **Rancher is the backend.** Locked scope for now:
+**create + manage Rancher**, **connect to an existing Rancher** and manage it, and **create
+Harvester** (create-only, no management). Auth/session/multi-server is **deferred**.
+
+- Vision & architecture: `feats/6-rancher-control-plane-tui.md`
+- Prioritized build order (implement one feature at a time): `feats/rancher-features-todo.md`
+- **API background you must understand before coding the client: `LEARN/` — `steve-api.md`
+  (the `/v1` API behind all live views) and `norman-api.md` (the `/v3` management API).**
+
+**Non-negotiable UX spine:** every resource view is **live — sortable, filterable,
+watch-backed, with context actions** — with **neovim-style navigation** and **YAML edited in
+`$EDITOR`/neovim**. Working principle: **do not write code the maintainer hasn't approved and
+understood** — propose and explain first.
+
 ## Build & Test
 
 ```bash
@@ -84,3 +102,6 @@ make clean          # remove binary + coverage files
 
 - `docs/architecture.md` — technical architecture, packages, data flows
 - `docs/product.md` — product decisions, features, version history, roadmap
+- `LEARN/` — study material (not code docs): `steve-api.md` (`/v1`), `norman-api.md` (`/v3`)
+- `feats/6-rancher-control-plane-tui.md` — the live-client vision
+- `feats/rancher-features-todo.md` — prioritized backlog / build order

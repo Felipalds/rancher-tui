@@ -13,13 +13,16 @@ provider "aws" {
   secret_key = "{{.SecretKey}}"
 }
 
-data "aws_ami" "ubuntu" {
+{{if .UseAMILookup}}
+# Resolve the AMI at apply time so the right image is used in any region and the
+# latest patched build is picked up. See internal/providers/aws/distros.go.
+data "aws_ami" "selected" {
   most_recent = true
-  owners      = ["099720109477"] # Canonical
+  owners      = ["{{.AMIOwner}}"]
 
   filter {
     name   = "name"
-    values = ["ubuntu/images/hvm-ssd/ubuntu-jammy-22.04-amd64-server-*"]
+    values = ["{{.AMINamePattern}}"]
   }
 
   filter {
@@ -27,10 +30,10 @@ data "aws_ami" "ubuntu" {
     values = ["hvm"]
   }
 }
-
+{{end}}
 resource "aws_instance" "k8s_node" {
   count         = {{.InstanceCount}}
-  ami           = "{{.AMI}}"
+  ami           = {{.AMIReference}}
   instance_type = "{{.InstanceType}}"
 
   subnet_id                   = "{{.SubnetID}}"
@@ -42,6 +45,12 @@ resource "aws_instance" "k8s_node" {
     volume_size           = {{.RootVolumeSize}}
     volume_type           = "gp3"
     delete_on_termination = true
+  }
+
+  # most_recent can change the resolved AMI over time; don't recreate running
+  # nodes when a newer image is published.
+  lifecycle {
+    ignore_changes = [ami]
   }
 
   tags = {

@@ -2,13 +2,13 @@ package views
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Felipalds/rancher-tui/internal/config"
 	"github.com/Felipalds/rancher-tui/internal/core"
@@ -128,6 +128,20 @@ func destroyCluster(name string) {
 
 	writeLog(fmt.Sprintf("=== Starting deletion for cluster: %s ===", name))
 
+	// Stop any in-flight deploy for this cluster first (and wait for it to fully
+	// release the tofu state) so destroy doesn't race it, then claim the slot so
+	// no new deploy starts while we tear down.
+	deployMgr.cancelDeploy(name)
+	ctx, release, ok := deployMgr.begin(name, false)
+	if !ok {
+		writeLog("ERROR: another operation is already running for this cluster; aborting delete.")
+		if logFile != nil {
+			logFile.Close()
+		}
+		return
+	}
+	defer release()
+
 	// Load cluster config to get build directory
 	cfg, err := config.LoadClustersConfig("config.yaml")
 	if err != nil {
@@ -153,7 +167,7 @@ func destroyCluster(name string) {
 		if logFile != nil {
 			w = logFile
 		}
-		if err := libvirt.Teardown(context.Background(), name, buildDir, w); err != nil {
+		if err := libvirt.Teardown(ctx, name, buildDir, w); err != nil {
 			writeLog(fmt.Sprintf("Warning: libvirt teardown reported: %v", err))
 		}
 		if err := os.RemoveAll(buildDir); err != nil {
@@ -173,8 +187,11 @@ func destroyCluster(name string) {
 	// Destroy infrastructure with tofu
 	if _, err := os.Stat(buildDir); !os.IsNotExist(err) {
 		writeLog("Destroying infrastructure with tofu destroy...")
-		cmd := exec.Command("tofu", "destroy", "-auto-approve")
+		cmd := exec.CommandContext(ctx, "tofu", "destroy", "-auto-approve", "-lock-timeout=120s")
 		cmd.Dir = buildDir
+		// Graceful cancel: let tofu catch SIGINT and release its state lock.
+		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+		cmd.WaitDelay = 30 * time.Second
 
 		// Capture stderr to a buffer so we can surface a short error in the TUI,
 		// while also tee'ing into the log file for the full record.

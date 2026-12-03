@@ -1,6 +1,7 @@
 package views
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 	"github.com/Felipalds/rancher-tui/internal/config"
 	"github.com/Felipalds/rancher-tui/internal/core"
 	"github.com/Felipalds/rancher-tui/internal/credentials"
+	"github.com/Felipalds/rancher-tui/internal/preflight"
+	"github.com/Felipalds/rancher-tui/internal/providers/aws"
 	"github.com/Felipalds/rancher-tui/internal/workflow"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -87,6 +90,19 @@ var harvesterOnlyFields = []int{
 	fieldHvSubnet, fieldHvNTP, fieldHvMgmtIface, fieldHvFirmware, fieldHvISOPath,
 }
 
+// requiredCloudFields marks the fields that must be filled before an AWS/cloud
+// cluster can be created. The View renders a red "*" next to each. Cluster name
+// is required in every mode; the rest are hidden (and thus unmarked) on the
+// local Harvester path. fieldCustomAMI is only visible when OS Image is Custom.
+var requiredCloudFields = map[int]bool{
+	fieldClusterName:   true,
+	fieldSubnetID:      true,
+	fieldSecurityGroup: true,
+	fieldCustomAMI:     true,
+	fieldSSHKeyName:    true,
+	fieldSSHKeyPath:    true,
+}
+
 // CreateFormModel represents the simplified cluster creation form
 type CreateFormModel struct {
 	width  int
@@ -115,6 +131,18 @@ type CreateFormModel struct {
 	// awsOSOptions holds the AMI distro options (+"Custom") once loaded, so the
 	// shared OS Image field can be restored after leaving the Vagrant path.
 	awsOSOptions []string
+
+	// missingTools lists the external CLIs (tofu, ansible-playbook) not found in
+	// PATH, resolved once at construction. When non-empty the cloud (AWS) Apply
+	// path is blocked, since the deploy would fail when it shells out to them.
+	missingTools []preflight.Tool
+
+	// editingSavedName is the original saved-cluster name when the form was opened
+	// to edit one ("" for a fresh create). On Save/Apply&Save a changed name moves
+	// the entry (rename). pendingEdit holds the loaded saved cluster so the async
+	// credential list can re-apply its selection once it arrives.
+	editingSavedName string
+	pendingEdit      *config.SavedCluster
 }
 
 // NewCreateFormModel creates a new simplified creation form
@@ -124,6 +152,7 @@ func NewCreateFormModel() CreateFormModel {
 		height:       20,
 		focusIndex:   0,
 		scrollOffset: 0,
+		missingTools: preflight.MissingTools(),
 	}
 
 	m.initFields()
@@ -580,12 +609,28 @@ func (m CreateFormModel) Update(msg tea.Msg) (CreateFormModel, tea.Cmd) {
 			}
 
 		case "ctrl+p":
-			// Toggle profile selector (changed from 'p' to ctrl+p)
+			// Toggle the load-profile selector.
 			if m.profiles != nil && m.profiles.HasProfiles() {
 				m.showProfileSelect = !m.showProfileSelect
 				m.profileSelectIndex = 0
+			} else {
+				m.statusMsg = "No saved profiles yet — fill the AWS fields and press ctrl+s to save one."
 			}
 			return m, nil
+
+		case "ctrl+s":
+			// Save the current AWS/cloud fields as a reusable profile, named
+			// after the cluster. Profiles only cover the AWS infra fields.
+			if m.isLocalProvider() || m.isHarvesterDistro() {
+				m.statusMsg = "Profiles apply to AWS clusters only."
+				return m, nil
+			}
+			name := strings.TrimSpace(m.fields[fieldClusterName].input.Value())
+			if name == "" {
+				m.statusMsg = "Enter a cluster name first — it is used as the profile name."
+				return m, nil
+			}
+			return m, m.saveProfile(name, m.profileFromForm())
 
 		case "enter":
 			// Handle profile selection
@@ -597,9 +642,15 @@ func (m CreateFormModel) Update(msg tea.Msg) (CreateFormModel, tea.Cmd) {
 				}
 				return m, nil
 			}
-			// Submit only when the Apply button is focused
+			// Submit when a button is focused: Apply, Apply & Save, or Save.
 			if m.focusIndex == len(m.fields) {
 				return m.handleSubmit()
+			}
+			if m.focusIndex == len(m.fields)+1 {
+				return m.handleSubmitSave()
+			}
+			if m.focusIndex == len(m.fields)+2 {
+				return m.handleSaveOnly()
 			}
 			// Otherwise, move to next field
 			m.focusIndex = m.nextVisibleFieldOrApply(m.focusIndex)
@@ -651,6 +702,11 @@ func (m CreateFormModel) Update(msg tea.Msg) (CreateFormModel, tea.Cmd) {
 				}
 				return m, nil
 			}
+			// On the button row, left cycles between the buttons.
+			if m.focusIndex >= len(m.fields) {
+				m.focusIndex = m.prevButton(m.focusIndex)
+				return m, m.updateFocus()
+			}
 			// Let text inputs handle left arrow
 
 		case "right":
@@ -671,6 +727,11 @@ func (m CreateFormModel) Update(msg tea.Msg) (CreateFormModel, tea.Cmd) {
 				}
 				return m, nil
 			}
+			// On the button row, right cycles between the buttons.
+			if m.focusIndex >= len(m.fields) {
+				m.focusIndex = m.nextButton(m.focusIndex)
+				return m, m.updateFocus()
+			}
 			// Let text inputs handle right arrow
 		}
 
@@ -682,8 +743,21 @@ func (m CreateFormModel) Update(msg tea.Msg) (CreateFormModel, tea.Cmd) {
 			if len(credNames) > 0 {
 				m.fields[fieldCredentials].options = credNames
 				m.fields[fieldCredentials].selected = 0
+				// When editing a saved cluster, restore its credential selection
+				// now that the list is populated.
+				m.applyPendingCredential()
 			}
 		}
+		return m, nil
+
+	case savedClusterEditMsg:
+		if msg.err != nil {
+			m.statusMsg = fmt.Sprintf("Failed to load saved cluster: %v", msg.err)
+			return m, nil
+		}
+		m.pendingEdit = msg.sc
+		m.editingSavedName = msg.sc.Name
+		m.loadSavedClusterIntoForm(msg.sc)
 		return m, nil
 
 	case clusterCreatedMsg:
@@ -697,25 +771,31 @@ func (m CreateFormModel) Update(msg tea.Msg) (CreateFormModel, tea.Cmd) {
 		fmt.Printf("Error creating cluster: %v\n", msg.err)
 		return m, nil
 
+	case savedClusterSavedMsg:
+		// "Apply & Save" write result. The deploy itself transitions away via
+		// clusterCreatedMsg; surface only a save failure (visible if still here).
+		if msg.err != nil {
+			m.statusMsg = fmt.Sprintf("Cluster deploying, but save failed: %v", msg.err)
+		}
+		return m, nil
+
 	case profilesLoadedForFormMsg:
 		m.profiles = msg.profiles
 		return m, nil
 
-	case amisLoadedForFormMsg:
-		m.amis = msg.amis
-		if m.amis != nil {
-			distros := m.amis.ListDistros()
-			m.awsOSOptions = append(distros, "Custom")
-			// Only apply to the field when AWS owns it; in Vagrant mode the field
-			// is the Harvester version picker.
-			if !m.isLocalProvider() {
-				m.fields[fieldOSImage].options = m.awsOSOptions
-				if m.fields[fieldOSImage].selected >= len(m.awsOSOptions) {
-					m.fields[fieldOSImage].selected = 0
-				}
-				m.syncCustomAMIVisibility()
-			}
+	case profileSavedMsg:
+		if msg.err != nil {
+			m.statusMsg = fmt.Sprintf("Failed to save profile: %v", msg.err)
+			return m, nil
 		}
+		m.statusMsg = fmt.Sprintf("Saved profile %q. Press ctrl+p to load it.", msg.name)
+		// Reload so the new profile is available to the ctrl+p selector.
+		return m, m.loadProfiles()
+
+	case amisLoadedForFormMsg:
+		// amis.yaml is kept only as an optional AMI override table; the OS Image
+		// picker is driven by the distro catalog (AMIs resolve at apply time).
+		m.amis = msg.amis
 		return m, nil
 
 	case harvesterVersionsLoadedMsg:
@@ -757,7 +837,185 @@ func (m CreateFormModel) handleSubmit() (CreateFormModel, tea.Cmd) {
 	if m.isDockerMode() {
 		return m.handleDockerSubmit()
 	}
-	return m.handleLocalSubmit()
+	return m.handleLocalSubmit(false)
+}
+
+// handleSubmitSave is the "Apply & Save" action: it deploys and also records the
+// configuration as a reusable saved cluster. Saved clusters cover AWS clusters
+// only (like profiles), so the local-VM and Docker paths are rejected here.
+func (m CreateFormModel) handleSubmitSave() (CreateFormModel, tea.Cmd) {
+	provider := m.fields[fieldProvider].options[m.fields[fieldProvider].selected]
+	distro := m.fields[fieldK8sDistro].options[m.fields[fieldK8sDistro].selected]
+
+	if strings.Contains(provider, "Coming soon") {
+		m.statusMsg = "That provider is not implemented yet."
+		return m, nil
+	}
+	if m.isLocalProvider() || strings.Contains(distro, "Harvester") || m.isDockerMode() {
+		m.statusMsg = "Apply & Save supports AWS clusters only."
+		return m, nil
+	}
+	m.statusMsg = ""
+	return m.handleLocalSubmit(true)
+}
+
+// handleSaveOnly is the "Save" action: it writes (or updates) the saved cluster
+// without deploying, then returns to the Saved Clusters list. AWS-only, like
+// Apply & Save.
+func (m CreateFormModel) handleSaveOnly() (CreateFormModel, tea.Cmd) {
+	provider := m.fields[fieldProvider].options[m.fields[fieldProvider].selected]
+	distro := m.fields[fieldK8sDistro].options[m.fields[fieldK8sDistro].selected]
+
+	if strings.Contains(provider, "Coming soon") {
+		m.statusMsg = "That provider is not implemented yet."
+		return m, nil
+	}
+	if m.isLocalProvider() || strings.Contains(distro, "Harvester") || m.isDockerMode() {
+		m.statusMsg = "Save supports AWS clusters only."
+		return m, nil
+	}
+
+	p, problem := m.collectCloudParams()
+	if problem != "" {
+		m.statusMsg = problem
+		return m, nil
+	}
+	// Save, then go to the Saved Clusters list to see the result.
+	return m, tea.Batch(
+		m.saveCluster(p),
+		func() tea.Msg { return StateChangeMsg{NewState: StateSavedClustersList} },
+	)
+}
+
+// BeginEditSavedCluster resets the form to clean defaults and loads the named
+// saved cluster into it for editing. Returns the commands to populate the
+// credential/AMI lists and fetch the saved config.
+func (m *CreateFormModel) BeginEditSavedCluster(name string) tea.Cmd {
+	m.initFields()
+	m.focusIndex = 0
+	m.scrollOffset = 0
+	m.statusMsg = ""
+	m.editingSavedName = ""
+	m.pendingEdit = nil
+	return tea.Batch(
+		textinput.Blink,
+		m.loadCredentials(),
+		m.loadProfiles(),
+		m.loadAMIsForForm(),
+		loadHarvesterVersions(),
+		loadSavedForEditCmd(name),
+	)
+}
+
+// ClearEdit drops any edit-tracking so a fresh create does not rename an entry.
+func (m *CreateFormModel) ClearEdit() {
+	m.editingSavedName = ""
+	m.pendingEdit = nil
+}
+
+// loadSavedForEditCmd fetches a saved cluster for editing.
+func loadSavedForEditCmd(name string) tea.Cmd {
+	return func() tea.Msg {
+		saved, err := config.LoadSavedClusters("saved-clusters.yaml")
+		if err != nil {
+			return savedClusterEditMsg{err: err}
+		}
+		sc, err := saved.GetSavedCluster(name)
+		if err != nil {
+			return savedClusterEditMsg{err: err}
+		}
+		return savedClusterEditMsg{sc: sc}
+	}
+}
+
+// loadSavedClusterIntoForm fills every field from a saved cluster's config. The
+// credential select depends on the async-loaded list, so it is (re)applied here
+// and again when credentialsLoadedForWizardMsg arrives.
+func (m *CreateFormModel) loadSavedClusterIntoForm(sc *config.SavedCluster) {
+	cfg := sc.Config
+	if cfg == nil {
+		return
+	}
+	getStr := func(key string) string {
+		if v, ok := cfg.Provider.Config[key].(string); ok {
+			return v
+		}
+		return ""
+	}
+
+	m.fields[fieldClusterName].input.SetValue(sc.Name)
+	m.fields[fieldNodePrefix].input.SetValue(cfg.Cluster.NodePrefix)
+	m.fields[fieldRegion].input.SetValue(getStr("region"))
+	m.fields[fieldSubnetID].input.SetValue(getStr("subnet_id"))
+	m.fields[fieldSecurityGroup].input.SetValue(getStr("security_group_id"))
+	m.fields[fieldInstanceType].input.SetValue(getStr("instance_type"))
+	m.fields[fieldInstanceCount].input.SetValue(fmt.Sprintf("%d", cfg.Cluster.InstanceCount))
+	m.fields[fieldSSHKeyName].input.SetValue(cfg.SSH.KeyName)
+	m.fields[fieldSSHKeyPath].input.SetValue(cfg.SSH.PrivateKeyPath)
+	m.fields[fieldSSHUser].input.SetValue(cfg.SSH.User)
+	if v, ok := cfg.Kubernetes.Config["version"].(string); ok {
+		m.fields[fieldK8sVersion].input.SetValue(v)
+	}
+	m.fields[fieldRancherVersion].input.SetValue(cfg.Rancher.Version)
+	m.fields[fieldBootstrapPwd].input.SetValue(cfg.Rancher.BootstrapPassword)
+	m.fields[fieldImageTag].input.SetValue(cfg.Rancher.ImageTag)
+
+	// OS image: a known distro selects its option; otherwise fall back to the
+	// explicit AMI override via "Custom".
+	customIdx := len(m.fields[fieldOSImage].options) - 1
+	matched := false
+	if distro := getStr("distro"); distro != "" {
+		for i, opt := range m.fields[fieldOSImage].options {
+			if opt == distro {
+				m.fields[fieldOSImage].selected = i
+				m.fields[fieldCustomAMI].input.SetValue("")
+				matched = true
+				break
+			}
+		}
+	}
+	if !matched {
+		m.fields[fieldOSImage].selected = customIdx
+		m.fields[fieldCustomAMI].input.SetValue(getStr("ami"))
+	}
+	m.syncCustomAMIVisibility()
+
+	// Distribution and provider selects.
+	switch strings.ToLower(cfg.Kubernetes.Distribution) {
+	case "rke2":
+		m.selectOption(fieldK8sDistro, "RKE2")
+	case "k3s":
+		m.selectOption(fieldK8sDistro, "K3s")
+	}
+	m.selectOption(fieldProvider, "AWS")
+
+	setYesNo := func(idx int, v bool) {
+		if v {
+			m.selectOption(idx, "Yes")
+		} else {
+			m.selectOption(idx, "No")
+		}
+	}
+	setYesNo(fieldDeployRancher, cfg.Rancher.Deploy)
+	setYesNo(fieldRancherPrime, cfg.Rancher.Prime)
+	setYesNo(fieldDebugMode, cfg.Rancher.Debug)
+
+	m.applyPendingCredential()
+	m.syncProviderVisibility()
+}
+
+// applyPendingCredential selects the saved cluster's credential in the field, if
+// the loaded list contains it.
+func (m *CreateFormModel) applyPendingCredential() {
+	if m.pendingEdit == nil || m.pendingEdit.CredentialName == "" {
+		return
+	}
+	for i, opt := range m.fields[fieldCredentials].options {
+		if opt == m.pendingEdit.CredentialName {
+			m.fields[fieldCredentials].selected = i
+			return
+		}
+	}
 }
 
 // handleLocalVMSubmit builds and deploys a local Harvester cluster via Vagrant +
@@ -855,25 +1113,15 @@ func (m CreateFormModel) handleDockerSubmit() (CreateFormModel, tea.Cmd) {
 	if len(m.fields[fieldCredentials].options) > 0 {
 		credential = m.fields[fieldCredentials].options[m.fields[fieldCredentials].selected]
 	}
-	clusterName := m.fields[fieldClusterName].input.Value()
+	clusterName := strings.TrimSpace(m.fields[fieldClusterName].input.Value())
 	nodePrefix := m.fields[fieldNodePrefix].input.Value()
 	region := m.fields[fieldRegion].input.Value()
-	subnet := m.fields[fieldSubnetID].input.Value()
-	securityGroup := m.fields[fieldSecurityGroup].input.Value()
-	osImageOption := m.fields[fieldOSImage].options[m.fields[fieldOSImage].selected]
-	var ami string
-	if osImageOption == "Custom" {
-		ami = m.fields[fieldCustomAMI].input.Value()
-	} else if m.amis != nil {
-		resolvedRegion := region
-		if resolvedRegion == "" {
-			resolvedRegion = "us-east-1"
-		}
-		ami, _ = m.amis.GetAMI(osImageOption, resolvedRegion)
-	}
+	subnet := strings.TrimSpace(m.fields[fieldSubnetID].input.Value())
+	securityGroup := strings.TrimSpace(m.fields[fieldSecurityGroup].input.Value())
+	osDistro, ami, imageProblem := m.selectedImage()
 	instanceType := m.fields[fieldInstanceType].input.Value()
-	sshKeyName := m.fields[fieldSSHKeyName].input.Value()
-	sshPrivateKeyPath := m.fields[fieldSSHKeyPath].input.Value()
+	sshKeyName := strings.TrimSpace(m.fields[fieldSSHKeyName].input.Value())
+	sshPrivateKeyPath := strings.TrimSpace(m.fields[fieldSSHKeyPath].input.Value())
 	sshUser := m.fields[fieldSSHUser].input.Value()
 	rancherPrime := m.fields[fieldRancherPrime].options[m.fields[fieldRancherPrime].selected] == "Yes"
 	rancherVersion := m.fields[fieldRancherVersion].input.Value()
@@ -882,25 +1130,12 @@ func (m CreateFormModel) handleDockerSubmit() (CreateFormModel, tea.Cmd) {
 	debugMode := m.fields[fieldDebugMode].options[m.fields[fieldDebugMode].selected] == "Yes"
 	hostPort := m.fields[fieldHostPort].input.Value()
 
-	// Validate required fields
-	if clusterName == "" {
+	// Validate required fields, surfacing exactly what is missing.
+	if problem := validateCloudRequired(clusterName, subnet, securityGroup, imageProblem, sshKeyName, sshPrivateKeyPath); problem != "" {
+		m.statusMsg = problem
 		return m, nil
 	}
-	if subnet == "" {
-		return m, nil
-	}
-	if securityGroup == "" {
-		return m, nil
-	}
-	if ami == "" {
-		return m, nil
-	}
-	if sshKeyName == "" {
-		return m, nil
-	}
-	if sshPrivateKeyPath == "" {
-		return m, nil
-	}
+	m.statusMsg = ""
 
 	// Defaults
 	if nodePrefix == "" {
@@ -912,9 +1147,7 @@ func (m CreateFormModel) handleDockerSubmit() (CreateFormModel, tea.Cmd) {
 	if instanceType == "" {
 		instanceType = "t3.medium"
 	}
-	if sshUser == "" {
-		sshUser = "ubuntu"
-	}
+	sshUser = defaultSSHUser(sshUser, osDistro)
 	if rancherVersion == "" {
 		rancherVersion = "2.11.7"
 	}
@@ -926,40 +1159,99 @@ func (m CreateFormModel) handleDockerSubmit() (CreateFormModel, tea.Cmd) {
 	}
 
 	// Docker mode: always deploy Rancher, always 1 instance, distribution = "docker"
-	return m, m.createCluster(clusterName, provider, credential, "Docker", "", /*k8sVersion not used*/
-		region, subnet, securityGroup, ami, instanceType, nodePrefix, 1,
-		sshKeyName, sshPrivateKeyPath, sshUser, true, rancherPrime, rancherVersion, bootstrapPassword,
-		imageTag, debugMode)
+	return m, m.createCluster(cloudClusterParams{
+		name:              clusterName,
+		provider:          provider,
+		credential:        credential,
+		distro:            "Docker",
+		region:            region,
+		subnet:            subnet,
+		securityGroup:     securityGroup,
+		osDistro:          osDistro,
+		ami:               ami,
+		instanceType:      instanceType,
+		nodePrefix:        nodePrefix,
+		instanceCount:     1,
+		sshKeyName:        sshKeyName,
+		sshPrivateKeyPath: sshPrivateKeyPath,
+		sshUser:           sshUser,
+		deployRancher:     true,
+		rancherPrime:      rancherPrime,
+		rancherVersion:    rancherVersion,
+		bootstrapPassword: bootstrapPassword,
+		imageTag:          imageTag,
+		debugMode:         debugMode,
+	})
 }
 
-func (m CreateFormModel) handleLocalSubmit() (CreateFormModel, tea.Cmd) {
-	// Collect form data
+func (m CreateFormModel) handleLocalSubmit(save bool) (CreateFormModel, tea.Cmd) {
+	// The cloud path shells out to tofu and ansible-playbook. Refuse to start a
+	// deployment that would fail partway through if either is missing.
+	if len(m.missingTools) > 0 {
+		m.statusMsg = "Cannot deploy: missing required tools: " +
+			strings.Join(preflight.Names(m.missingTools), ", ")
+		return m, nil
+	}
+
+	// Refuse to start if OpenTofu is already working on this cluster's state
+	// (an apply/destroy in progress). Starting now would collide on the state
+	// lock and fail; wait for the running operation to finish first.
+	clusterName := strings.TrimSpace(m.fields[fieldClusterName].input.Value())
+	if clusterName != "" {
+		// Refuse to start a second deploy of a cluster that is already deploying
+		// or running — two runs would race on the same build dir and nodes. This
+		// covers the Ansible phase, which the tofu state lock below does not.
+		if existing, err := config.LoadClustersConfig("config.yaml"); err == nil && existing.IsActive(clusterName) {
+			status, _ := existing.GetCluster(clusterName)
+			m.statusMsg = fmt.Sprintf("Cannot deploy %q: a cluster with that name is already %s. "+
+				"Delete it first, or choose another name.", clusterName, status.Status)
+			return m, nil
+		}
+
+		buildDir := filepath.Join("clusters", clusterName)
+		if lock := preflight.StateLock(buildDir); lock != nil {
+			m.statusMsg = fmt.Sprintf("Cannot deploy %q: OpenTofu is busy on it (%s). "+
+				"Wait for it to finish, or if nothing is running: %s",
+				clusterName, lock.Summary(), lock.ForceUnlockHint(buildDir))
+			return m, nil
+		}
+	}
+
+	// Collect, validate and default the form into params.
+	p, problem := m.collectCloudParams()
+	if problem != "" {
+		m.statusMsg = problem
+		return m, nil
+	}
+	m.statusMsg = ""
+
+	// "Apply & Save" also records the full config as a one-click saved cluster.
+	if save {
+		return m, tea.Batch(m.saveCluster(p), m.createCluster(p))
+	}
+	return m, m.createCluster(p)
+}
+
+// collectCloudParams reads the AWS/cloud form fields into cloudClusterParams,
+// applying defaults. It returns a non-empty problem string when a required field
+// is missing. Shared by Apply, Apply & Save and Save.
+func (m CreateFormModel) collectCloudParams() (cloudClusterParams, string) {
+	clusterName := strings.TrimSpace(m.fields[fieldClusterName].input.Value())
 	provider := m.fields[fieldProvider].options[m.fields[fieldProvider].selected]
 	credential := ""
 	if len(m.fields[fieldCredentials].options) > 0 {
 		credential = m.fields[fieldCredentials].options[m.fields[fieldCredentials].selected]
 	}
 	k8sDistro := m.fields[fieldK8sDistro].options[m.fields[fieldK8sDistro].selected]
-	clusterName := m.fields[fieldClusterName].input.Value()
 	nodePrefix := m.fields[fieldNodePrefix].input.Value()
 	region := m.fields[fieldRegion].input.Value()
-	subnet := m.fields[fieldSubnetID].input.Value()
-	securityGroup := m.fields[fieldSecurityGroup].input.Value()
-	osImageOption := m.fields[fieldOSImage].options[m.fields[fieldOSImage].selected]
-	var ami string
-	if osImageOption == "Custom" {
-		ami = m.fields[fieldCustomAMI].input.Value()
-	} else if m.amis != nil {
-		resolvedRegion := region
-		if resolvedRegion == "" {
-			resolvedRegion = "us-east-1"
-		}
-		ami, _ = m.amis.GetAMI(osImageOption, resolvedRegion)
-	}
+	subnet := strings.TrimSpace(m.fields[fieldSubnetID].input.Value())
+	securityGroup := strings.TrimSpace(m.fields[fieldSecurityGroup].input.Value())
+	osDistro, ami, imageProblem := m.selectedImage()
 	instanceType := m.fields[fieldInstanceType].input.Value()
 	instanceCountStr := m.fields[fieldInstanceCount].input.Value()
-	sshKeyName := m.fields[fieldSSHKeyName].input.Value()
-	sshPrivateKeyPath := m.fields[fieldSSHKeyPath].input.Value()
+	sshKeyName := strings.TrimSpace(m.fields[fieldSSHKeyName].input.Value())
+	sshPrivateKeyPath := strings.TrimSpace(m.fields[fieldSSHKeyPath].input.Value())
 	sshUser := m.fields[fieldSSHUser].input.Value()
 	k8sVersion := m.fields[fieldK8sVersion].input.Value()
 	deployRancher := m.fields[fieldDeployRancher].options[m.fields[fieldDeployRancher].selected] == "Yes"
@@ -969,27 +1261,11 @@ func (m CreateFormModel) handleLocalSubmit() (CreateFormModel, tea.Cmd) {
 	imageTag := m.fields[fieldImageTag].input.Value()
 	debugMode := m.fields[fieldDebugMode].options[m.fields[fieldDebugMode].selected] == "Yes"
 
-	// Validate required fields
-	if clusterName == "" {
-		return m, nil
-	}
-	if subnet == "" {
-		return m, nil
-	}
-	if securityGroup == "" {
-		return m, nil
-	}
-	if ami == "" {
-		return m, nil
-	}
-	if sshKeyName == "" {
-		return m, nil
-	}
-	if sshPrivateKeyPath == "" {
-		return m, nil
+	if problem := validateCloudRequired(clusterName, subnet, securityGroup, imageProblem, sshKeyName, sshPrivateKeyPath); problem != "" {
+		return cloudClusterParams{}, problem
 	}
 
-	// Set defaults
+	// Defaults
 	if nodePrefix == "" {
 		nodePrefix = "k8s-node"
 	}
@@ -999,9 +1275,7 @@ func (m CreateFormModel) handleLocalSubmit() (CreateFormModel, tea.Cmd) {
 	if instanceType == "" {
 		instanceType = "t3.xlarge"
 	}
-	if sshUser == "" {
-		sshUser = "ubuntu"
-	}
+	sshUser = defaultSSHUser(sshUser, osDistro)
 	if k8sVersion == "" {
 		if k8sDistro == "RKE2" {
 			k8sVersion = "v1.33.7+rke2r1"
@@ -1009,99 +1283,161 @@ func (m CreateFormModel) handleLocalSubmit() (CreateFormModel, tea.Cmd) {
 			k8sVersion = "v1.33.7+k3s1"
 		}
 	}
-
 	if rancherVersion == "" {
 		rancherVersion = "2.11.7"
 	}
 	if bootstrapPassword == "" {
 		bootstrapPassword = "admin"
 	}
-
 	instanceCount := 3
 	if instanceCountStr != "" {
 		fmt.Sscanf(instanceCountStr, "%d", &instanceCount)
 	}
 
-	return m, m.createCluster(clusterName, provider, credential, k8sDistro, k8sVersion,
-		region, subnet, securityGroup, ami, instanceType, nodePrefix, instanceCount,
-		sshKeyName, sshPrivateKeyPath, sshUser, deployRancher, rancherPrime, rancherVersion, bootstrapPassword,
-		imageTag, debugMode)
+	return cloudClusterParams{
+		name:              clusterName,
+		provider:          provider,
+		credential:        credential,
+		distro:            k8sDistro,
+		version:           k8sVersion,
+		region:            region,
+		subnet:            subnet,
+		securityGroup:     securityGroup,
+		osDistro:          osDistro,
+		ami:               ami,
+		instanceType:      instanceType,
+		nodePrefix:        nodePrefix,
+		instanceCount:     instanceCount,
+		sshKeyName:        sshKeyName,
+		sshPrivateKeyPath: sshPrivateKeyPath,
+		sshUser:           sshUser,
+		deployRancher:     deployRancher,
+		rancherPrime:      rancherPrime,
+		rancherVersion:    rancherVersion,
+		bootstrapPassword: bootstrapPassword,
+		imageTag:          imageTag,
+		debugMode:         debugMode,
+	}, ""
 }
 
-func (m CreateFormModel) createCluster(name, provider, credential, distro, version,
-	region, subnet, securityGroup, ami, instanceType, nodePrefix string, instanceCount int,
-	sshKeyName, sshPrivateKeyPath, sshUser string, deployRancher, rancherPrime bool, rancherVersion, bootstrapPassword string,
-	imageTag string, debugMode bool) tea.Cmd {
+// cloudClusterParams gathers every AWS/cloud form value needed to build a
+// ClusterConfig, so the "Apply" and "Apply & Save" paths share one builder.
+type cloudClusterParams struct {
+	name              string
+	provider          string
+	credential        string
+	distro            string
+	version           string
+	region            string
+	subnet            string
+	securityGroup     string
+	osDistro          string
+	ami               string
+	instanceType      string
+	nodePrefix        string
+	instanceCount     int
+	sshKeyName        string
+	sshPrivateKeyPath string
+	sshUser           string
+	deployRancher     bool
+	rancherPrime      bool
+	rancherVersion    string
+	bootstrapPassword string
+	imageTag          string
+	debugMode         bool
+}
+
+// toClusterConfig builds a deployable ClusterConfig from the params. The AWS keys
+// are injected by the caller — the live keys when deploying, and empty when
+// saving (saved clusters keep only a credential reference).
+func (p cloudClusterParams) toClusterConfig(accessKey, secretKey string) *config.ClusterConfig {
+	return &config.ClusterConfig{
+		Provider: config.ProviderSection{
+			Type: strings.ToLower(p.provider),
+			Config: map[string]interface{}{
+				"region":            p.region,
+				"instance_type":     p.instanceType,
+				"subnet_id":         p.subnet,
+				"security_group_id": p.securityGroup,
+				"distro":            p.osDistro,
+				"ami":               p.ami,
+				"access_key":        accessKey,
+				"secret_key":        secretKey,
+			},
+		},
+		Kubernetes: config.KubernetesSection{
+			Distribution: strings.ToLower(p.distro),
+			Config:       map[string]interface{}{"version": p.version},
+		},
+		SSH: config.SSHSection{
+			KeyName:        p.sshKeyName,
+			PrivateKeyPath: p.sshPrivateKeyPath,
+			User:           p.sshUser,
+		},
+		Cluster: config.ClusterSection{
+			NodePrefix:    p.nodePrefix,
+			InstanceCount: p.instanceCount,
+		},
+		Rancher: config.RancherSection{
+			Deploy:            p.deployRancher,
+			Version:           p.rancherVersion,
+			Prime:             p.rancherPrime,
+			BootstrapPassword: p.bootstrapPassword,
+			ImageTag:          p.imageTag,
+			Debug:             p.debugMode,
+		},
+		Status: "creating",
+	}
+}
+
+// createCluster resolves the selected credential, persists the cluster to
+// config.yaml and launches its deployment in the background.
+func (m CreateFormModel) createCluster(p cloudClusterParams) tea.Cmd {
 	return func() tea.Msg {
-		// Load clusters config
 		cfg, err := config.LoadClustersConfig("config.yaml")
 		if err != nil {
 			return clusterCreationErrorMsg{err: err}
 		}
 
-		// Load credentials to get credential details
 		creds, err := credentials.LoadCredentials("cloud-credentials.yaml")
 		if err != nil {
 			return clusterCreationErrorMsg{err: fmt.Errorf("failed to load credentials: %w", err)}
 		}
-
-		awsCred, err := creds.GetAWSCredential(credential)
+		awsCred, err := creds.GetAWSCredential(p.credential)
 		if err != nil {
 			return clusterCreationErrorMsg{err: fmt.Errorf("credential not found: %w", err)}
 		}
 
-		// Create cluster configuration
-		cluster := &config.ClusterConfig{
-			Provider: config.ProviderSection{
-				Type: strings.ToLower(provider),
-				Config: map[string]interface{}{
-					"region":            region,
-					"instance_type":     instanceType,
-					"subnet_id":         subnet,
-					"security_group_id": securityGroup,
-					"ami":               ami,
-					"access_key":        awsCred.AccessKey,
-					"secret_key":        awsCred.SecretKey,
-				},
-			},
-			Kubernetes: config.KubernetesSection{
-				Distribution: strings.ToLower(distro),
-				Config: map[string]interface{}{
-					"version": version,
-				},
-			},
-			SSH: config.SSHSection{
-				KeyName:        sshKeyName,
-				PrivateKeyPath: sshPrivateKeyPath,
-				User:           sshUser,
-			},
-			Cluster: config.ClusterSection{
-				NodePrefix:    nodePrefix,
-				InstanceCount: instanceCount,
-			},
-			Rancher: config.RancherSection{
-				Deploy:            deployRancher,
-				Version:           rancherVersion,
-				Prime:             rancherPrime,
-				BootstrapPassword: bootstrapPassword,
-				ImageTag:          imageTag,
-				Debug:             debugMode,
-			},
-			Status: "creating",
-		}
-
-		// Add cluster to config
-		cfg.AddCluster(name, cluster)
-
-		// Save config
+		cluster := p.toClusterConfig(awsCred.AccessKey, awsCred.SecretKey)
+		cfg.AddCluster(p.name, cluster)
 		if err := cfg.Save("config.yaml"); err != nil {
 			return clusterCreationErrorMsg{err: fmt.Errorf("failed to save config: %w", err)}
 		}
 
-		// Trigger cluster deployment in background
-		go deployCluster(name, cluster)
+		go deployCluster(p.name, cluster)
+		return clusterCreatedMsg{name: p.name}
+	}
+}
 
-		return clusterCreatedMsg{name: name}
+// saveCluster persists the current form as a reusable saved cluster — the full
+// configuration with the credential kept by reference (no secrets) — to
+// saved-clusters.yaml, so it can be re-deployed in one click later.
+func (m CreateFormModel) saveCluster(p cloudClusterParams) tea.Cmd {
+	editingSavedName := m.editingSavedName
+	return func() tea.Msg {
+		saved, err := config.LoadSavedClusters("saved-clusters.yaml")
+		if err != nil {
+			return savedClusterSavedMsg{err: err}
+		}
+		// When editing, a changed name renames (moves) the entry: drop the old one.
+		if editingSavedName != "" && editingSavedName != p.name {
+			_ = saved.DeleteSavedCluster(editingSavedName)
+		}
+		saved.AddSavedCluster(p.name, p.credential, p.toClusterConfig("", ""))
+		if err := saved.Save("saved-clusters.yaml"); err != nil {
+			return savedClusterSavedMsg{err: err}
+		}
+		return savedClusterSavedMsg{name: p.name}
 	}
 }
 
@@ -1232,19 +1568,23 @@ func (m *CreateFormModel) prevVisibleField(from int) int {
 	return from
 }
 
-// nextVisibleFieldOrApply advances to the next visible field, treating
-// len(m.fields) as the Apply button position at the end.
+// nextVisibleFieldOrApply advances focus to the next target. Three buttons sit
+// after the fields: len is [Apply], len+1 is [Apply & Save], len+2 is [Save].
 func (m *CreateFormModel) nextVisibleFieldOrApply(from int) int {
-	// If we're on the Apply button, wrap to the first visible field
-	if from == len(m.fields) {
-		return m.nextVisibleField(len(m.fields) - 1)
-	}
-	// Try to find a visible field after `from`
 	n := len(m.fields)
+	if from == n {
+		return n + 1 // [Apply] -> [Apply & Save]
+	}
+	if from == n+1 {
+		return n + 2 // [Apply & Save] -> [Save]
+	}
+	if from == n+2 {
+		return m.nextVisibleField(n - 1) // [Save] -> first visible field
+	}
+	// Find the next visible field after `from`, else land on [Apply].
 	for step := 1; step <= n; step++ {
 		idx := from + step
 		if idx >= n {
-			// Reached the end — land on the Apply button
 			return n
 		}
 		if !m.fields[idx].hidden {
@@ -1254,24 +1594,51 @@ func (m *CreateFormModel) nextVisibleFieldOrApply(from int) int {
 	return n
 }
 
-// prevVisibleFieldOrApply goes back to the previous visible field, treating
-// len(m.fields) as the Apply button position at the end.
+// prevVisibleFieldOrApply moves focus to the previous target. Three buttons sit
+// after the fields: len is [Apply], len+1 is [Apply & Save], len+2 is [Save].
 func (m *CreateFormModel) prevVisibleFieldOrApply(from int) int {
-	// If we're on the Apply button, go to the last visible field
-	if from == len(m.fields) {
-		for i := len(m.fields) - 1; i >= 0; i-- {
+	n := len(m.fields)
+	if from == n+2 {
+		return n + 1 // [Save] -> [Apply & Save]
+	}
+	if from == n+1 {
+		return n // [Apply & Save] -> [Apply]
+	}
+	if from == n {
+		// [Apply] -> last visible field
+		for i := n - 1; i >= 0; i-- {
 			if !m.fields[i].hidden {
 				return i
 			}
 		}
 		return 0
 	}
-	// If we're on the first visible field, wrap to Apply button
-	first := m.nextVisibleField(len(m.fields) - 1)
+	// From the first visible field, wrap back to the last button ([Save]).
+	first := m.nextVisibleField(n - 1)
 	if from == first {
-		return len(m.fields)
+		return n + 2
 	}
 	return m.prevVisibleField(from)
+}
+
+// nextButton cycles rightward among the three button indices with wraparound:
+// [Apply] (n) -> [Apply & Save] (n+1) -> [Save] (n+2) -> [Apply].
+func (m *CreateFormModel) nextButton(from int) int {
+	n := len(m.fields)
+	if from >= n+2 {
+		return n
+	}
+	return from + 1
+}
+
+// prevButton cycles leftward among the three button indices with wraparound:
+// [Save] (n+2) -> [Apply & Save] (n+1) -> [Apply] (n) -> [Save].
+func (m *CreateFormModel) prevButton(from int) int {
+	n := len(m.fields)
+	if from <= n {
+		return n + 2
+	}
+	return from - 1
 }
 
 func (m CreateFormModel) loadCredentials() tea.Cmd {
@@ -1306,22 +1673,21 @@ func (m *CreateFormModel) loadProfileIntoForm(profileName string) {
 	m.fields[fieldSubnetID].input.SetValue(profile.SubnetID)
 	m.fields[fieldSecurityGroup].input.SetValue(profile.SecurityGroupID)
 
-	// Reverse-lookup the AMI to see if it matches a known distro
+	// Restore the OS choice: a known distro selects its option; otherwise fall
+	// back to the explicit AMI override via the "Custom" option.
 	customIdx := len(m.fields[fieldOSImage].options) - 1 // "Custom" is always last
-	if m.amis != nil {
-		if distro, found := m.amis.FindDistro(profile.AMI, profile.Region); found {
-			for i, opt := range m.fields[fieldOSImage].options {
-				if opt == distro {
-					m.fields[fieldOSImage].selected = i
-					break
-				}
+	matchedDistro := false
+	if profile.Distro != "" {
+		for i, opt := range m.fields[fieldOSImage].options {
+			if opt == profile.Distro {
+				m.fields[fieldOSImage].selected = i
+				m.fields[fieldCustomAMI].input.SetValue("")
+				matchedDistro = true
+				break
 			}
-			m.fields[fieldCustomAMI].input.SetValue("")
-		} else {
-			m.fields[fieldOSImage].selected = customIdx
-			m.fields[fieldCustomAMI].input.SetValue(profile.AMI)
 		}
-	} else {
+	}
+	if !matchedDistro {
 		m.fields[fieldOSImage].selected = customIdx
 		m.fields[fieldCustomAMI].input.SetValue(profile.AMI)
 	}
@@ -1331,6 +1697,89 @@ func (m *CreateFormModel) loadProfileIntoForm(profileName string) {
 	m.fields[fieldSSHKeyName].input.SetValue(profile.SSHKeyName)
 	m.fields[fieldSSHKeyPath].input.SetValue(profile.SSHPrivateKeyPath)
 	m.fields[fieldSSHUser].input.SetValue(profile.SSHUser)
+}
+
+// validateCloudRequired returns a user-facing message for the first missing
+// required cloud/AWS field, or "" when all are present. imageProblem is the
+// reason returned by selectedImage (empty when the OS choice is valid).
+func validateCloudRequired(clusterName, subnet, securityGroup, imageProblem, sshKeyName, sshPrivateKeyPath string) string {
+	switch {
+	case clusterName == "":
+		return "Cluster name is required."
+	case subnet == "":
+		return "Subnet ID is required."
+	case securityGroup == "":
+		return "Security Group ID is required."
+	case imageProblem != "":
+		return imageProblem
+	case sshKeyName == "":
+		return "SSH Key Name is required."
+	case sshPrivateKeyPath == "":
+		return "SSH Private Key Path is required."
+	}
+	return ""
+}
+
+// selectedImage returns the chosen OS as (distro, amiOverride, problem). On
+// success exactly one of distro/amiOverride is set: a known distro (whose AMI is
+// resolved per-region at apply time) or an explicit AMI ID for the "Custom"
+// option. "Custom" with no AMI ID is the only failure case.
+func (m CreateFormModel) selectedImage() (distro, ami, problem string) {
+	osImageOption := m.fields[fieldOSImage].options[m.fields[fieldOSImage].selected]
+	if osImageOption == customVersionOption {
+		ami = strings.TrimSpace(m.fields[fieldCustomAMI].input.Value())
+		if ami == "" {
+			return "", "", "Custom AMI ID is required (OS Image is set to Custom)."
+		}
+		return "", ami, ""
+	}
+	return osImageOption, "", ""
+}
+
+// defaultSSHUser returns the given user, or the distro's default login user when
+// empty, falling back to "ubuntu".
+func defaultSSHUser(sshUser, distro string) string {
+	if sshUser != "" {
+		return sshUser
+	}
+	if d, ok := aws.FindDistro(distro); ok && d.SSHUser != "" {
+		return d.SSHUser
+	}
+	return "ubuntu"
+}
+
+// profileFromForm collects the current AWS/cloud fields into a reusable Profile.
+// The cluster name is intentionally excluded — it becomes the profile's name.
+func (m CreateFormModel) profileFromForm() *config.Profile {
+	distro, ami, _ := m.selectedImage()
+	return &config.Profile{
+		Region:            m.fields[fieldRegion].input.Value(),
+		SubnetID:          m.fields[fieldSubnetID].input.Value(),
+		SecurityGroupID:   m.fields[fieldSecurityGroup].input.Value(),
+		Distro:            distro,
+		AMI:               ami,
+		InstanceType:      m.fields[fieldInstanceType].input.Value(),
+		SSHKeyName:        m.fields[fieldSSHKeyName].input.Value(),
+		SSHPrivateKeyPath: m.fields[fieldSSHKeyPath].input.Value(),
+		SSHUser:           m.fields[fieldSSHUser].input.Value(),
+	}
+}
+
+// saveProfile persists the given profile to profiles.yaml. It reuses the shared
+// profileSavedMsg (name + err); the form reloads profiles on success so the
+// ctrl+p selector picks the new entry up immediately.
+func (m CreateFormModel) saveProfile(name string, p *config.Profile) tea.Cmd {
+	return func() tea.Msg {
+		profiles, err := config.LoadProfiles("profiles.yaml")
+		if err != nil {
+			return profileSavedMsg{name: name, err: err}
+		}
+		profiles.AddProfile(name, p)
+		if err := profiles.Save("profiles.yaml"); err != nil {
+			return profileSavedMsg{name: name, err: err}
+		}
+		return profileSavedMsg{name: name}
+	}
 }
 
 // View renders the form
@@ -1347,6 +1796,13 @@ func (m CreateFormModel) View() string {
 	title := titleStyle.Render("Create New Cluster")
 	content := title + "\n\n"
 
+	if len(m.missingTools) > 0 {
+		warnStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("203")).Bold(true)
+		content += warnStyle.Render("⚠ Missing required tools: "+
+			strings.Join(preflight.Names(m.missingTools), ", ")+
+			"\n  Cloud (AWS) cluster creation is disabled until they are installed.") + "\n\n"
+	}
+
 	if m.statusMsg != "" {
 		statusStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
 		content += statusStyle.Render("⚠ "+m.statusMsg) + "\n\n"
@@ -1359,6 +1815,9 @@ func (m CreateFormModel) View() string {
 		}
 		focused := i == m.focusIndex
 		label := labelStyle.Render(field.label + ":")
+		if requiredCloudFields[i] {
+			label += lipgloss.NewStyle().Foreground(lipgloss.Color("203")).Bold(true).Render("*")
+		}
 
 		var fieldView string
 
@@ -1393,16 +1852,33 @@ func (m CreateFormModel) View() string {
 		content += "\n" + lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Render("  ⚠ Docker install is for dev/test only.") + "\n"
 	}
 
-	// Apply button
+	// Buttons: [ Apply ] and [ Apply & Save ].
+	focusedBtn := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("205"))
+	idleBtn := lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+
+	apply := "  [ Apply ]"
 	if m.focusIndex == len(m.fields) {
-		content += "\n" + lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("205")).Render("▶ [ Apply ]") + "\n"
+		apply = focusedBtn.Render("▶ [ Apply ]")
 	} else {
-		content += "\n" + lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render("  [ Apply ]") + "\n"
+		apply = idleBtn.Render(apply)
 	}
+	applySave := "  [ Apply & Save ]"
+	if m.focusIndex == len(m.fields)+1 {
+		applySave = focusedBtn.Render("▶ [ Apply & Save ]")
+	} else {
+		applySave = idleBtn.Render(applySave)
+	}
+	save := "  [ Save ]"
+	if m.focusIndex == len(m.fields)+2 {
+		save = focusedBtn.Render("▶ [ Save ]")
+	} else {
+		save = idleBtn.Render(save)
+	}
+	content += "\n" + apply + "    " + applySave + "    " + save + "\n"
 
 	help := lipgloss.NewStyle().
 		Faint(true).
-		Render("\nenter: next/apply • ctrl+p: load profile • esc: cancel • tab/↓: next • shift+tab/↑: prev • ◀/▶: select")
+		Render("\nenter: next/apply • ctrl+p: load profile • ctrl+s: save profile • esc: cancel • tab/↓: next • shift+tab/↑: prev • ◀/▶: select\n* = required")
 
 	view := lipgloss.NewStyle().
 		Padding(2, 4).
@@ -1479,6 +1955,16 @@ func deployCluster(name string, clusterConfig *config.ClusterConfig) {
 		logFile.Sync() // Flush to disk immediately
 	}
 
+	// Register this deploy so a concurrent deploy/delete is refused and a delete
+	// (or the abort action) can cancel it mid-flight.
+	ctx, release, ok := deployMgr.begin(name, true)
+	if !ok {
+		writeLog("ERROR: another operation is already running for this cluster; aborting.")
+		updateClusterStatus(name, "failed")
+		return
+	}
+	defer release()
+
 	writeLog(fmt.Sprintf("=== Starting deployment for cluster: %s ===", name))
 	writeLog("Converting cluster configuration...")
 
@@ -1500,6 +1986,17 @@ func deployCluster(name string, clusterConfig *config.ClusterConfig) {
 
 	writeLog(fmt.Sprintf("Build directory: %s", buildDir))
 
+	// Guard against a state-lock collision: if OpenTofu is already operating on
+	// this cluster's state (an apply/destroy in flight), abort before running
+	// tofu rather than failing partway with "Error acquiring the state lock".
+	if lock := preflight.StateLock(buildDir); lock != nil {
+		writeLog(fmt.Sprintf("ERROR: OpenTofu is already working on this cluster (%s). "+
+			"Aborting to avoid a state-lock conflict. Wait for it to finish, or if nothing "+
+			"is running: %s", lock.Summary(), lock.ForceUnlockHint(buildDir)))
+		updateClusterStatus(name, "failed")
+		return
+	}
+
 	// Update cluster config with build directory
 	clusterConfig.BuildDir = buildDir
 	clustersConfig, _ := config.LoadClustersConfig("config.yaml")
@@ -1519,7 +2016,14 @@ func deployCluster(name string, clusterConfig *config.ClusterConfig) {
 	writeLog("Starting infrastructure deployment...")
 
 	// Run the deployment with output capture
-	if err := runDeploymentWithLogging(runner, buildDir, logFile, writeLog); err != nil {
+	if err := runDeploymentWithLogging(ctx, runner, buildDir, logFile, writeLog); err != nil {
+		// Distinguish an operator-requested abort (delete/abort cancelled the
+		// context) from a real failure, so the status reflects what happened.
+		if ctx.Err() != nil {
+			writeLog("Deployment aborted.")
+			updateClusterStatus(name, "aborted")
+			return
+		}
 		writeLog(fmt.Sprintf("ERROR: Deployment failed: %v", err))
 		updateClusterStatus(name, "failed")
 		return
@@ -1528,8 +2032,7 @@ func deployCluster(name string, clusterConfig *config.ClusterConfig) {
 	writeLog(fmt.Sprintf("✓ Cluster %s deployed successfully!", name))
 
 	// Get outputs and update cluster config
-	// TODO: Pass proper context instead of nil
-	if outputs, err := runner.Provider.GetOutputs(nil, buildDir); err == nil {
+	if outputs, err := runner.Provider.GetOutputs(ctx, buildDir); err == nil {
 		clusterConfig.InstanceIPs = outputs.InstanceIPs
 		clusterConfig.InstanceDNS = outputs.InstanceDNSNames
 		if len(outputs.InstanceDNSNames) > 0 {
@@ -1551,7 +2054,7 @@ func deployCluster(name string, clusterConfig *config.ClusterConfig) {
 }
 
 // runDeploymentWithLogging runs the deployment and captures all output
-func runDeploymentWithLogging(runner *workflow.ModularRunner, buildDir string, logFile *os.File, writeLog func(string)) error {
+func runDeploymentWithLogging(ctx context.Context, runner *workflow.ModularRunner, buildDir string, logFile *os.File, writeLog func(string)) error {
 	// Create a multi-writer to write to both log file and capture output
 	oldStdout := os.Stdout
 	oldStderr := os.Stderr
@@ -1581,7 +2084,7 @@ func runDeploymentWithLogging(runner *workflow.ModularRunner, buildDir string, l
 
 	// Run the deployment
 	go func() {
-		done <- runner.RunWithBuildDir(buildDir)
+		done <- runner.RunWithBuildDir(ctx, buildDir)
 	}()
 
 	// Wait for completion
@@ -1627,6 +2130,19 @@ type clusterCreatedMsg struct {
 }
 
 type clusterCreationErrorMsg struct {
+	err error
+}
+
+// savedClusterSavedMsg reports the outcome of an "Apply & Save" write to
+// saved-clusters.yaml.
+type savedClusterSavedMsg struct {
+	name string
+	err  error
+}
+
+// savedClusterEditMsg delivers a saved cluster loaded for editing in the form.
+type savedClusterEditMsg struct {
+	sc  *config.SavedCluster
 	err error
 }
 

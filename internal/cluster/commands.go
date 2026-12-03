@@ -137,7 +137,7 @@ func CreateClusterNew(name string, cfg *config.Config, registry *core.Registry) 
 	if err != nil {
 		return fmt.Errorf("failed to create workflow runner: %w", err)
 	}
-	if err := runner.RunWithBuildDir(buildDir); err != nil {
+	if err := runner.RunWithBuildDir(context.Background(), buildDir); err != nil {
 		// Update status to failed
 		clusterCfg.Status = "failed"
 		clustersCfg.AddCluster(name, clusterCfg)

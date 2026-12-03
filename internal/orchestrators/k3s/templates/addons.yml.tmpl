@@ -66,6 +66,14 @@
   command: /usr/local/bin/k3s kubectl create namespace cattle-system
   ignore_errors: yes
 
+# Install Rancher ONCE. As soon as Rancher boots it registers its own mutating
+# webhook (rancher.cattle.io.secrets, failurePolicy=Fail) served by the
+# rancher-webhook pod. Until that pod has Ready endpoints, EVERY secret write is
+# rejected — including Helm's own release-tracking secret — so re-running helm in
+# an `until` loop just fails repeatedly against a webhook that isn't up yet and
+# turns a basically-successful install into a hard failure. So we do NOT retry
+# helm here and do NOT fail the play on a webhook timeout; the rollout waits below
+# are the authoritative success gate.
 - name: Install or Upgrade Rancher (Prime)
   command: >
     /usr/local/bin/helm upgrade --install rancher rancher-prime/rancher
@@ -81,6 +89,9 @@
     --create-namespace
     {% if rancher_debug | bool %}--debug=true{% endif %}
   when: rancher_prime | bool
+  register: rancher_prime_install
+  changed_when: rancher_prime_install.rc == 0
+  failed_when: false
 
 - name: Install or Upgrade Rancher (Latest)
   command: >
@@ -95,3 +106,51 @@
     --create-namespace
     {% if rancher_debug | bool %}--debug=true{% endif %}
   when: not (rancher_prime | bool)
+  register: rancher_latest_install
+  changed_when: rancher_latest_install.rc == 0
+  failed_when: false
+
+# Authoritative success gate: the Rancher deployment itself. This is what "Rancher
+# is up / the dashboard loads" means. On a fresh node the big Rancher image pull
+# can take several minutes, so the budget is generous (30 x 30s = 15m). If Rancher
+# genuinely never becomes Available this task fails the play with an honest signal.
+- name: Wait for the Rancher deployment to roll out
+  command: >
+    /usr/local/bin/k3s kubectl -n cattle-system
+    rollout status deploy/rancher --timeout=30s
+  register: rancher_rollout
+  until: rancher_rollout.rc == 0
+  retries: 30
+  delay: 30
+  changed_when: false
+
+# rancher-webhook is NOT installed by helm — Rancher deploys it itself, a few
+# minutes AFTER its own pod is healthy. So it can only be waited on AFTER the
+# Rancher rollout above, and it must be best-effort (failed_when: false): a slow
+# webhook must not fail an otherwise-working Rancher. It need not exist yet, so
+# "not found" is tolerated by the until-retry loop.
+- name: Wait for the rancher-webhook deployment to roll out (best-effort)
+  command: >
+    /usr/local/bin/k3s kubectl -n cattle-system
+    rollout status deploy/rancher-webhook --timeout=30s
+  register: rancher_webhook_rollout
+  until: rancher_webhook_rollout.rc == 0
+  retries: 20
+  delay: 20
+  changed_when: false
+  failed_when: false
+
+# Final gate: the Rancher pod being Ready is not the same as the UI actually
+# answering — after rollout Rancher still reconciles for a few minutes and the
+# dashboard returns 504 in the meantime. Poll its /ping endpoint through the local
+# ingress (with the real Host header) until it returns 200, so "deployment
+# complete" means the dashboard is genuinely reachable.
+- name: Wait for the Rancher dashboard to answer (HTTP 200 on /ping)
+  command: >
+    curl -sk -o /dev/null -w "%{http_code}" --max-time 10
+    -H "Host: {{ rancher_hostname }}" https://127.0.0.1/ping
+  register: rancher_ping
+  until: rancher_ping.stdout == "200"
+  retries: 30
+  delay: 20
+  changed_when: false
