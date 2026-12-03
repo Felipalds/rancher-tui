@@ -1367,7 +1367,9 @@ func (p cloudClusterParams) toClusterConfig(accessKey, secretKey string) *config
 		},
 		Kubernetes: config.KubernetesSection{
 			Distribution: strings.ToLower(p.distro),
-			Config:       map[string]interface{}{"version": p.version},
+			// The orchestrators read their own version key (rke2_version,
+			// k3s_version, ...), so store it under that name (PR #18 fix).
+			Config: map[string]interface{}{config.VersionKeyFor(p.distro): p.version},
 		},
 		SSH: config.SSHSection{
 			KeyName:        p.sshKeyName,
