@@ -81,24 +81,27 @@ func (m DeleteModalModel) Update(msg tea.Msg) (DeleteModalModel, tea.Cmd) {
 
 // ViewOver renders the modal over existing content
 func (m DeleteModalModel) ViewOver(content string) string {
-	modalStyle := lipgloss.NewStyle().
+	// box is the single source of the modal background: every inner style extends
+	// it so it inherits the background. (A foreground-only style would emit an
+	// \x1b[0m reset that falls back to the terminal's default background, leaving
+	// black patches inside the modal.) innerWidth fills each line to the box.
+	const boxWidth = 50
+	const innerWidth = boxWidth - 2*2 // Width minus horizontal padding
+	box := lipgloss.NewStyle().Background(lipgloss.Color("235"))
+
+	modalStyle := box.
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(lipgloss.Color("196")).
 		Padding(1, 2).
-		Width(50).
-		Background(lipgloss.Color("235"))
+		Width(boxWidth)
 
-	title := lipgloss.NewStyle().
-		Bold(true).
-		Foreground(lipgloss.Color("196")).
+	title := box.Bold(true).Foreground(lipgloss.Color("196")).
 		Render("⚠ Delete Cluster")
 
-	message := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("250")).
+	message := box.Foreground(lipgloss.Color("250")).Width(innerWidth).
 		Render("Are you sure you want to delete:\n\n  " + m.clusterName + "\n\nThis action cannot be undone.")
 
-	actions := lipgloss.NewStyle().
-		Faint(true).
+	actions := box.Faint(true).Width(innerWidth).
 		Render("\n[y] Confirm  [n] Cancel")
 
 	modal := modalStyle.Render(title + "\n\n" + message + actions)

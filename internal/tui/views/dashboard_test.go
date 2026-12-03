@@ -1,9 +1,11 @@
 package views
 
 import (
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -11,6 +13,41 @@ func TestNewDashboardModel_Defaults(t *testing.T) {
 	m := NewDashboardModel()
 	assert.Equal(t, 0, m.menu.cursor, "cursor starts at top")
 	assert.NotEmpty(t, m.menu.items, "menu must have items")
+}
+
+// TestDashboardView_FitsAnyHeight guards the responsive layout: the dashboard
+// must never render taller than the area it is given, at any size.
+func TestDashboardView_FitsAnyHeight(t *testing.T) {
+	for _, sz := range []struct{ w, h int }{{80, 40}, {80, 24}, {80, 18}, {80, 12}, {120, 50}} {
+		m := NewDashboardModel()
+		m.SetSize(sz.w, sz.h)
+		out := m.View()
+		assert.LessOrEqual(t, lipgloss.Height(out), sz.h,
+			"%dx%d: dashboard taller than its area", sz.w, sz.h)
+	}
+}
+
+// TestDashboardView_DropsBannerWhenTight verifies the decorative banner is shown
+// on a tall terminal but omitted when there isn't vertical room for it, so the
+// menu and essentials always fit.
+func TestDashboardView_DropsBannerWhenTight(t *testing.T) {
+	bannerLine := "" // the embedded/fallback banner's first non-empty line
+	m := NewDashboardModel()
+	for _, l := range m.banner {
+		if strings.TrimSpace(l) != "" {
+			bannerLine = strings.TrimSpace(l)
+			break
+		}
+	}
+	if bannerLine == "" {
+		t.Skip("no banner art to assert on")
+	}
+
+	m.SetSize(80, 40)
+	assert.Contains(t, m.View(), bannerLine, "tall terminal should show the banner")
+
+	m.SetSize(80, 12)
+	assert.NotContains(t, m.View(), bannerLine, "short terminal should drop the banner")
 }
 
 func TestDashboardMenu_Navigation(t *testing.T) {

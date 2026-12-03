@@ -2,11 +2,77 @@ package views
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/Felipalds/rancher-tui/internal/config"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 	"github.com/stretchr/testify/assert"
 )
+
+// TestClusterList_CellsNotMangledByColor guards the ANSI-in-cells bug: cell
+// values must be plain so the bubbles table (whose runewidth truncation counts
+// escape bytes) aligns them instead of cutting them mid-value. With color forced
+// on, a creating cluster must still show full "creating", a full region, and the
+// node count separated from the provider (no "3aws" collision).
+func TestClusterList_CellsNotMangledByColor(t *testing.T) {
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	t.Cleanup(func() { lipgloss.SetColorProfile(termenv.Ascii) })
+
+	m := NewClusterListModel()
+	c := &config.ClusterConfig{Status: "creating"}
+	c.Cluster.InstanceCount = 3
+	c.Provider.Type = "aws"
+	c.Provider.Config = map[string]interface{}{"region": "us-east-1"}
+	m.clusters = map[string]*config.ClusterConfig{"k8s": c}
+	m.clusterNames = []string{"k8s"}
+	m.updateTable()
+	m.SetSize(120, 20)
+
+	plain := stripANSIForTest(m.View())
+	assert.Contains(t, plain, "creating", "status must not be truncated")
+	assert.Contains(t, plain, "us-east-1", "region must not be truncated")
+	assert.NotContains(t, plain, "3aws", "node count must not collide with provider")
+}
+
+func stripANSIForTest(s string) string {
+	var b strings.Builder
+	inEsc := false
+	for _, r := range s {
+		if r == '\x1b' {
+			inEsc = true
+			continue
+		}
+		if inEsc {
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+				inEsc = false
+			}
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// TestClusterList_TableFitsWidth guards that the table reflows with the terminal:
+// its rendered width must never exceed the width it was given, at any size.
+func TestClusterList_TableFitsWidth(t *testing.T) {
+	m := NewClusterListModel()
+	m.clusters = map[string]*config.ClusterConfig{
+		"production-cluster-with-a-long-name": {Status: "running"},
+		"staging":                             {Status: "deploying"},
+	}
+	m.clusterNames = []string{"production-cluster-with-a-long-name", "staging"}
+	m.updateTable()
+
+	for _, width := range []int{200, 160, 120, 100, 80, 60, 50} {
+		m.SetSize(width, 20)
+		out := m.View()
+		assert.LessOrEqualf(t, lipgloss.Width(out), width,
+			"width=%d: cluster table wider than its area", width)
+	}
+}
 
 func TestClusterList_AutoShowFailedLogs(t *testing.T) {
 	m := NewClusterListModel()

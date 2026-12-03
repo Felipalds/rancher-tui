@@ -239,13 +239,29 @@ func (m DashboardModel) View() string {
 	hint := lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Faint(true).
 		Render("j/k move · enter select · <space> leader · : command · / search · q quit")
 
-	sections := []string{banner, "", menu, "", summary}
+	// Essentials always render: the menu, cluster summary, any tools warning and
+	// the key hint. The banner is decorative and only shown when it fits.
+	essentials := []string{menu, "", summary}
 	if warning := m.toolsWarning(); warning != "" {
-		sections = append(sections, "", warning)
+		essentials = append(essentials, "", warning)
 	}
-	sections = append(sections, "", hint)
+	essentials = append(essentials, "", hint)
+	essentialsBody := lipgloss.JoinVertical(lipgloss.Center, essentials...)
+	essentialsHeight := lipgloss.Height(essentialsBody)
 
-	body := lipgloss.JoinVertical(lipgloss.Center, sections...)
+	// Responsive header: full banner when there's vertical room, a compact title
+	// when it's tight, nothing when even that would push the menu off-screen. This
+	// lets the dashboard fit terminals of any size instead of being truncated.
+	body := essentialsBody
+	bannerHeight := lipgloss.Height(banner)
+	switch {
+	case m.height >= bannerHeight+1+essentialsHeight:
+		body = lipgloss.JoinVertical(lipgloss.Center, banner, "", essentialsBody)
+	case m.height >= essentialsHeight+2:
+		title := lipgloss.NewStyle().Foreground(lipgloss.Color("33")).Bold(true).
+			Render("🚀 rancher-tui")
+		body = lipgloss.JoinVertical(lipgloss.Center, title, "", essentialsBody)
+	}
 
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, body)
 }

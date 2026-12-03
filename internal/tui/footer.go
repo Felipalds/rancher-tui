@@ -416,9 +416,8 @@ func (f FooterModel) ViewForState(state views.AppState) string {
 // ViewForStateWithError renders the footer with keybindings plus an optional
 // red error line above them (used to surface e.g. failed-delete reasons).
 func (f FooterModel) ViewForStateWithError(state views.AppState, errMsg string) string {
-	footerStyle := lipgloss.NewStyle().
+	footerStyle := footerBase.
 		Width(f.width).
-		Background(lipgloss.Color("235")).
 		Foreground(lipgloss.Color("250")).
 		Padding(0, 1).
 		BorderStyle(lipgloss.NormalBorder()).
@@ -455,23 +454,37 @@ func (f FooterModel) ViewForStateWithError(state views.AppState, errMsg string) 
 		km = clusterListKeys
 	}
 
-	body := renderBindings(km)
+	// Keep the key bindings to a single line: truncate (ANSI-aware) to the inner
+	// width so the footer never soft-wraps into extra lines with ragged,
+	// unpainted padding. The full keymap is always available in the help overlay.
+	innerWidth := f.width - 2 // account for footerStyle's horizontal padding
+	if innerWidth < 1 {
+		innerWidth = 1
+	}
+	body := lipgloss.NewStyle().MaxWidth(innerWidth).Render(renderBindings(km))
 	if errMsg != "" {
-		errStyle := lipgloss.NewStyle().
-			Foreground(lipgloss.Color("196")).
-			Bold(true)
-		body = errStyle.Render("✗ "+errMsg) + "\n" + body
+		errStyle := footerBase.Foreground(lipgloss.Color("196")).Bold(true)
+		errLine := lipgloss.NewStyle().MaxWidth(innerWidth).Render(errStyle.Render("✗ " + errMsg))
+		body = errLine + "\n" + body
 	}
 	return footerStyle.Render(body)
 }
 
+// footerBg is the footer bar's background. It is the single source of the bar
+// colour: every inner style is derived from footerBase so it inherits the
+// background. (A foreground-only style would emit an \x1b[0m reset that drops
+// back to the terminal's default background, leaving black gaps in the bar.)
+const footerBg = lipgloss.Color("235")
+
+// footerBase carries the footer background; all footer text styles extend it so
+// the bar can never have an unpainted segment.
+var footerBase = lipgloss.NewStyle().Background(footerBg)
+
 // renderBindings formats all non-empty bindings from km as a single line.
 func renderBindings(km keyMap) string {
-	keyStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("86")).
-		Bold(true)
-	sepStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("240"))
+	keyStyle := footerBase.Foreground(lipgloss.Color("86")).Bold(true)
+	descStyle := footerBase.Foreground(lipgloss.Color("250"))
+	sepStyle := footerBase.Foreground(lipgloss.Color("240"))
 
 	sep := sepStyle.Render(" • ")
 
@@ -486,7 +499,7 @@ func renderBindings(km keyMap) string {
 		if h.Key == "" || h.Desc == "" {
 			continue
 		}
-		parts = append(parts, keyStyle.Render(h.Key)+" "+h.Desc)
+		parts = append(parts, keyStyle.Render(h.Key)+descStyle.Render(" "+h.Desc))
 	}
 
 	return strings.Join(parts, sep)

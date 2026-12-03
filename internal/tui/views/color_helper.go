@@ -31,27 +31,31 @@ func statusColor(status string) lipgloss.Color {
 	}
 }
 
-// formatStatus returns a colored status string
-func formatStatus(status string) string {
+// formatStatusPlain returns a status string with a leading state icon but NO
+// ANSI color. Cell values handed to the bubbles table must be plain text: the
+// table truncates with runewidth, which counts escape-sequence bytes toward the
+// column width and cuts them mid-sequence, mangling colored cells. Color for
+// status lives elsewhere (e.g. the explorer tree's colored dots).
+func formatStatusPlain(status string) string {
 	switch status {
 	case "running":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("82")).Render("● running")
+		return "● running"
 	case "pending":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Render("⚠ pending")
+		return "⚠ pending"
 	case "failed":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Render("✗ failed")
+		return "✗ failed"
 	case "creating":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Render("⟳ creating")
+		return "⟳ creating"
 	case "deleting":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render("◐ deleting")
+		return "◐ deleting"
 	case "upgrading":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Render("⟳ upgrading")
+		return "⟳ upgrading"
 	case "upgrade-failed":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Render("✗ upgrade-failed")
+		return "✗ upgrade-failed"
 	case "delete-failed":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Render("✗ delete-failed")
+		return "✗ delete-failed"
 	default:
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render("○ " + status)
+		return "○ " + status
 	}
 }
 
