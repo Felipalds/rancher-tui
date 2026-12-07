@@ -1396,11 +1396,6 @@ func (p cloudClusterParams) toClusterConfig(accessKey, secretKey string) *config
 // config.yaml and launches its deployment in the background.
 func (m CreateFormModel) createCluster(p cloudClusterParams) tea.Cmd {
 	return func() tea.Msg {
-		cfg, err := config.LoadClustersConfig("config.yaml")
-		if err != nil {
-			return clusterCreationErrorMsg{err: err}
-		}
-
 		creds, err := credentials.LoadCredentials("cloud-credentials.yaml")
 		if err != nil {
 			return clusterCreationErrorMsg{err: fmt.Errorf("failed to load credentials: %w", err)}
@@ -1411,8 +1406,9 @@ func (m CreateFormModel) createCluster(p cloudClusterParams) tea.Cmd {
 		}
 
 		cluster := p.toClusterConfig(awsCred.AccessKey, awsCred.SecretKey)
-		cfg.AddCluster(p.name, cluster)
-		if err := cfg.Save("config.yaml"); err != nil {
+		if err := config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
+			cfg.AddCluster(p.name, cluster)
+		}); err != nil {
 			return clusterCreationErrorMsg{err: fmt.Errorf("failed to save config: %w", err)}
 		}
 
@@ -1447,11 +1443,6 @@ func (m CreateFormModel) saveCluster(p cloudClusterParams) tea.Cmd {
 // libvirt) using all the installer values collected from the form.
 func (m CreateFormModel) createLocalVMCluster(p localVMParams) tea.Cmd {
 	return func() tea.Msg {
-		cfg, err := config.LoadClustersConfig("config.yaml")
-		if err != nil {
-			return clusterCreationErrorMsg{err: err}
-		}
-
 		// Vagrant provider config (infrastructure: VMs, network, media).
 		providerCfg := map[string]interface{}{
 			"node_count":     p.nodeCount,
@@ -1501,8 +1492,9 @@ func (m CreateFormModel) createLocalVMCluster(p localVMParams) tea.Cmd {
 			Status: "creating",
 		}
 
-		cfg.AddCluster(p.name, cluster)
-		if err := cfg.Save("config.yaml"); err != nil {
+		if err := config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
+			cfg.AddCluster(p.name, cluster)
+		}); err != nil {
 			return clusterCreationErrorMsg{err: fmt.Errorf("failed to save config: %w", err)}
 		}
 
@@ -2001,9 +1993,9 @@ func deployCluster(name string, clusterConfig *config.ClusterConfig) {
 
 	// Update cluster config with build directory
 	clusterConfig.BuildDir = buildDir
-	clustersConfig, _ := config.LoadClustersConfig("config.yaml")
-	clustersConfig.AddCluster(name, clusterConfig)
-	clustersConfig.Save("config.yaml")
+	_ = config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
+		cfg.AddCluster(name, clusterConfig)
+	})
 
 	// Create the workflow runner
 	writeLog("Creating workflow runner...")
@@ -2044,8 +2036,9 @@ func deployCluster(name string, clusterConfig *config.ClusterConfig) {
 		if vip, ok := clusterConfig.Kubernetes.Config["vip"].(string); ok && vip != "" {
 			clusterConfig.RancherURL = fmt.Sprintf("https://%s", vip)
 		}
-		clustersConfig.AddCluster(name, clusterConfig)
-		clustersConfig.Save("config.yaml")
+		_ = config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
+			cfg.AddCluster(name, clusterConfig)
+		})
 
 		writeLog(fmt.Sprintf("Instance IPs: %v", outputs.InstanceIPs))
 		writeLog(fmt.Sprintf("Instance DNS: %v", outputs.InstanceDNSNames))
@@ -2105,21 +2098,19 @@ func getTimestamp() string {
 	return time.Now().Format("15:04:05")
 }
 
-// updateClusterStatus updates the status of a cluster in config.yaml
+// updateClusterStatus updates the status of a cluster in config.yaml. It runs as
+// one locked read-modify-write so it can never resurrect a cluster another
+// goroutine deleted between load and save: if the cluster is gone when the
+// transaction runs, the update is a no-op.
 func updateClusterStatus(name, status string) {
-	cfg, err := config.LoadClustersConfig("config.yaml")
-	if err != nil {
-		return
-	}
-
-	cluster, exists := cfg.GetCluster(name)
-	if !exists {
-		return
-	}
-
-	cluster.Status = status
-	cfg.AddCluster(name, cluster)
-	cfg.Save("config.yaml")
+	_ = config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
+		cluster, exists := cfg.GetCluster(name)
+		if !exists {
+			return
+		}
+		cluster.Status = status
+		cfg.AddCluster(name, cluster)
+	})
 }
 
 // Message types

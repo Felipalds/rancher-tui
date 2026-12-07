@@ -24,7 +24,9 @@ Harvester** (create-only, no management). Auth/session/multi-server is **deferre
 **Non-negotiable UX spine:** every resource view is **live — sortable, filterable,
 watch-backed, with context actions** — with **neovim-style navigation** and **YAML edited in
 `$EDITOR`/neovim**. Working principle: **do not write code the maintainer hasn't approved and
-understood** — propose and explain first.
+understood** — propose and explain first. **Approval is at the idea/approach level, not
+file-by-file:** state the root cause and the proposed fix and get a yes on the *approach*; once
+approved, implement the whole change across all files without asking for per-file permission.
 
 ## Build & Test
 

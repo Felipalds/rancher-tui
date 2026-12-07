@@ -251,15 +251,14 @@ func deploySavedClusterCmd(savedName string) tea.Cmd {
 
 		cluster := cloneClusterForDeploy(sc.Config, accessKey, secretKey)
 
-		// Auto-unique name so repeated one-click deploys never collide.
-		clusters, err := config.LoadClustersConfig("config.yaml")
-		if err != nil {
-			return savedClusterDeployedMsg{err: err}
-		}
-		name := config.UniqueClusterName(sc.Name, clusters.ListClusters())
-
-		clusters.AddCluster(name, cluster)
-		if err := clusters.Save("config.yaml"); err != nil {
+		// Allocate the auto-unique name and add the cluster in a single locked
+		// transaction, so two concurrent one-click deploys can't pick the same
+		// name off the same snapshot and collide.
+		var name string
+		if err := config.Mutate("config.yaml", func(clusters *config.ClustersConfig) {
+			name = config.UniqueClusterName(sc.Name, clusters.ListClusters())
+			clusters.AddCluster(name, cluster)
+		}); err != nil {
 			return savedClusterDeployedMsg{err: err}
 		}
 

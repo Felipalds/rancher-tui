@@ -227,3 +227,56 @@ func TestUpgradeTemplate_NoCustomImageUnchanged(t *testing.T) {
 	assert.NotContains(t, s, "ghcr.io")
 	assert.NotContains(t, s, "CATTLE_AGENT_IMAGE")
 }
+
+// renderUpgrade renders the upgrade playbook for cfg and returns its text.
+func renderUpgrade(t *testing.T, cfg UpgradeConfig) string {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "upgrade.yml")
+	err := generator.NewTemplateRenderer().Render(nil, "templates/upgrade-rancher.yml.tmpl", NewRunner(cfg).templateData(), out)
+	assert.NoError(t, err)
+	b, err := os.ReadFile(out)
+	assert.NoError(t, err)
+	return string(b)
+}
+
+// TestUpgradeTemplate_PrimeKeepsSystemDefaultRegistry guards the fix for value
+// drift: helm upgrade without --reuse-values drops any value not re-set, so the
+// Prime upgrade must re-set systemDefaultRegistry=registry.suse.com (mirroring the
+// install) or downstream/agent/system-chart images silently fall back to the
+// wrong registry.
+func TestUpgradeTemplate_PrimeKeepsSystemDefaultRegistry(t *testing.T) {
+	s := renderUpgrade(t, UpgradeConfig{Distribution: "rke2", RancherVersion: "2.15.4", Prime: true, Replicas: 1})
+	assert.Contains(t, s, "--set systemDefaultRegistry=registry.suse.com",
+		"Prime upgrade must re-set systemDefaultRegistry so it isn't reset to the default registry")
+}
+
+// TestUpgradeTemplate_AtomicRollbackAllPaths guards the fix that a failed upgrade
+// must roll back instead of leaving Rancher half-upgraded and broken.
+func TestUpgradeTemplate_AtomicRollbackAllPaths(t *testing.T) {
+	cases := map[string]UpgradeConfig{
+		"prime":  {Distribution: "rke2", RancherVersion: "2.15.4", Prime: true, Replicas: 1},
+		"latest": {Distribution: "rke2", RancherVersion: "2.15.4", Prime: false, Replicas: 1},
+		"custom": {Distribution: "rke2", RancherVersion: "2.15.4", Prime: true, Replicas: 1, CustomImage: "ghcr.io/x/rancher:t"},
+	}
+	for name, cfg := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := renderUpgrade(t, cfg)
+			assert.Contains(t, s, "--atomic --timeout 10m",
+				"every helm upgrade path must be atomic so a failure rolls back")
+		})
+	}
+}
+
+// TestUpgradeTemplate_CattleDebugGatedOnDebug guards the fix that CATTLE_DEBUG is
+// no longer forced on for every Prime upgrade — it must appear only when Debug is
+// set. The Prime branding env vars must always be present.
+func TestUpgradeTemplate_CattleDebugGatedOnDebug(t *testing.T) {
+	off := renderUpgrade(t, UpgradeConfig{Distribution: "rke2", RancherVersion: "2.15.4", Prime: true, Replicas: 1, Debug: false})
+	assert.NotContains(t, off, "CATTLE_DEBUG", "CATTLE_DEBUG must not be set when Debug is off")
+	assert.Contains(t, off, "RANCHER_VERSION_TYPE", "Prime branding env must still be set")
+	assert.Contains(t, off, "CATTLE_BASE_UI_BRAND")
+
+	on := renderUpgrade(t, UpgradeConfig{Distribution: "rke2", RancherVersion: "2.15.4", Prime: true, Replicas: 1, Debug: true})
+	assert.Contains(t, on, "CATTLE_DEBUG", "CATTLE_DEBUG must be set when Debug is on")
+	assert.Contains(t, on, "--debug=true", "helm --debug must be set when Debug is on")
+}
