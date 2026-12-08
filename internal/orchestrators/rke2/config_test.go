@@ -123,6 +123,33 @@ func TestTemplates_WriteCNIConfig(t *testing.T) {
 	assert.Contains(t, join, "cni: {{ rke2_cni }}", "join config must carry the same CNI")
 }
 
+// A retry must not rewrite the CNI of a node that already has one: RKE2 keeps
+// the running CNI, so the mismatch has to fail before config.yaml is written.
+func TestTemplates_RejectCNIChangeOnInitializedNode(t *testing.T) {
+	for _, tmpl := range []struct{ file, write string }{
+		{"init.yml.tmpl", "Write RKE2 config (CNI)"},
+		{"join.yml.tmpl", "Create RKE2 config file for joining"},
+	} {
+		content := readTemplate(t, tmpl.file)
+		checkIdx := strings.Index(content, "Refuse to change the CNI of an existing node")
+		writeIdx := strings.Index(content, tmpl.write)
+		assert.NotEqual(t, -1, checkIdx, "%s must refuse CNI changes", tmpl.file)
+		assert.NotEqual(t, -1, writeIdx, "%s must still write config.yaml", tmpl.file)
+		assert.Less(t, checkIdx, writeIdx, "%s must check the CNI before writing config.yaml", tmpl.file)
+	}
+}
+
+// A node initialized before the cni key existed has no cni line. Its CNI is
+// canal, so the guard must still detect a different request on it.
+func TestTemplates_GuardDetectsNodesWithoutCNIKey(t *testing.T) {
+	for _, file := range []string{"init.yml.tmpl", "join.yml.tmpl"} {
+		content := readTemplate(t, file)
+		assert.Contains(t, content, "/var/lib/rancher/rke2/server/db", "%s must recognise an initialized server", file)
+		assert.Contains(t, content, "/var/lib/rancher/rke2/agent", "%s must recognise an initialized agent", file)
+		assert.Contains(t, content, "'canal'", "%s must treat a missing cni key as canal", file)
+	}
+}
+
 func TestRKE2Config_FromMap_NodeCount(t *testing.T) {
 	tests := []struct {
 		name string

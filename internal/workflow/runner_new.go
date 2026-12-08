@@ -81,6 +81,12 @@ func (r *ModularRunner) RunWithBuildDir(ctx context.Context, buildDir string) er
 		return err
 	}
 
+	// Validate the orchestrator config before any infrastructure is touched, so
+	// an unsupported value (e.g. CNI) fails here instead of after provisioning.
+	if err := r.Orchestrator.Validate(r.mergeOrchestratorConfig()); err != nil {
+		return fmt.Errorf("orchestrator validation failed: %w", err)
+	}
+
 	// Merge common config with provider config
 	providerConfig := r.mergeProviderConfig()
 

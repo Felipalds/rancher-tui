@@ -21,6 +21,10 @@ Upstream issue: `Felipalds/rancher-saddle#2` — "Add support to user change the
 - `internal/config/profiles.go` — `Profile.CNI`.
 - `internal/tui/views/createform.go` — CNI select field (`fieldCNI`), `isRKE2Distro`, `selectedCNI`, load/save helpers for clusters and profiles.
 
+## Limits
+
+- Cilium's single-operator setting is written only when the cluster is created with one node. Adding nodes later does not remove the `HelmChartConfig`, so the operator stays at one replica.
+
 ## Example config
 
 ```yaml
@@ -31,8 +35,3 @@ clusters:
       config:
         cni: cilium
 ```
-
-## Open items
-
-- **Form field placement.** `fieldCNI` is inserted at position 17, so the constants from `fieldDeployRancher` through `fieldHvFirmware` were renumbered (17 → 36). The maintainer has not accepted this. Options: append `fieldCNI = 36` and accept that it displays after Debug Mode; use a separate display-order list; or move to stable per-field IDs (separate follow-up issue).
-- **Live verification.** Deploy an RKE2 cluster with each CNI value on a lab and confirm `/etc/rancher/rke2/config.yaml` and the running CNI pods.

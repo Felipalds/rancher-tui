@@ -13,6 +13,24 @@
     state: directory
     mode: '0755'
 
+- name: Check CNI of an existing node config
+  shell: |
+    if [ -f /etc/rancher/rke2/config.yaml ] && grep -q '^cni:' /etc/rancher/rke2/config.yaml; then
+      ! grep -Fxq 'cni: {{ rke2_cni }}' /etc/rancher/rke2/config.yaml
+    elif [ -d /var/lib/rancher/rke2/server/db ] || [ -d /var/lib/rancher/rke2/agent ]; then
+      [ '{{ rke2_cni }}' != 'canal' ]
+    else
+      false
+    fi
+  register: rke2_cni_mismatch
+  changed_when: false
+  failed_when: false
+
+- name: Refuse to change the CNI of an existing node
+  fail:
+    msg: "This node was initialized with a different CNI (canal when config.yaml has no cni key). RKE2 cannot change the CNI of an initialized node; recreate the nodes to use {{ rke2_cni }}."
+  when: rke2_cni_mismatch.rc == 0
+
 - name: Write RKE2 config (CNI)
   copy:
     dest: /etc/rancher/rke2/config.yaml
