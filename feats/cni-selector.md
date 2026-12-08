@@ -15,9 +15,9 @@ Upstream issue: `Felipalds/rancher-saddle#2` — "Add support to user change the
 
 - `internal/orchestrators/rke2/config.go` — `CNIPlugins` (valid list), `ValidateCNI`, `FromMap` reads `cni` and defaults to `canal`.
 - `internal/orchestrators/rke2/orchestrator.go` — `Validate` calls `ValidateCNI`.
-- `internal/orchestrators/rke2/templates/init.yml.tmpl` — writes `cni: {{ rke2_cni }}` to `/etc/rancher/rke2/config.yaml` before `rke2-server` starts.
+- `internal/orchestrators/rke2/templates/init.yml.tmpl` — writes `cni: {{ rke2_cni }}` to `/etc/rancher/rke2/config.yaml` before `rke2-server` starts. With `cilium` and one node, it also writes `/var/lib/rancher/rke2/server/manifests/rke2-cilium-config.yaml` (`HelmChartConfig` with `operator.replicas: 1`), because the Cilium operator's default two replicas, bound to host port 9234, cannot both schedule on one node.
 - `internal/orchestrators/rke2/templates/join.yml.tmpl` — writes the same key on join.
-- `internal/orchestrators/rke2/templates/playbook.yml.tmpl` — sets `rke2_cni` for the init and join plays.
+- `internal/orchestrators/rke2/templates/playbook.yml.tmpl` — sets `rke2_cni` and `rke2_node_count` for the init play, `rke2_cni` for the join play.
 - `internal/config/profiles.go` — `Profile.CNI`.
 - `internal/tui/views/createform.go` — CNI select field (`fieldCNI`), `isRKE2Distro`, `selectedCNI`, load/save helpers for clusters and profiles.
 

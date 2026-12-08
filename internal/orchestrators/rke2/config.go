@@ -17,6 +17,7 @@ type RKE2Config struct {
 	ImageTag          string
 	Debug             bool
 	CNI               string
+	NodeCount         int
 	InitTasks         string
 	JoinTasks         string
 	AddonTasks        string
@@ -79,6 +80,12 @@ func (c *RKE2Config) FromMap(m map[string]interface{}) {
 	}
 	if v, ok := m["cni"].(string); ok && v != "" {
 		c.CNI = v
+	}
+	switch v := m["instance_count"].(type) {
+	case int:
+		c.NodeCount = v
+	case float64:
+		c.NodeCount = int(v)
 	}
 
 	// Apply defaults

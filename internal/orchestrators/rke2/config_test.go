@@ -123,6 +123,48 @@ func TestTemplates_WriteCNIConfig(t *testing.T) {
 	assert.Contains(t, join, "cni: {{ rke2_cni }}", "join config must carry the same CNI")
 }
 
+func TestRKE2Config_FromMap_NodeCount(t *testing.T) {
+	tests := []struct {
+		name string
+		in   map[string]interface{}
+		want int
+	}{
+		{"missing is zero", map[string]interface{}{}, 0},
+		{"int is honoured", map[string]interface{}{"instance_count": 1}, 1},
+		{"float from JSON is honoured", map[string]interface{}{"instance_count": float64(3)}, 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &RKE2Config{}
+			cfg.FromMap(tt.in)
+			assert.Equal(t, tt.want, cfg.NodeCount)
+		})
+	}
+}
+
+// Cilium's operator defaults to 2 replicas with hostNetwork on port 9234, so a
+// single-node cluster cannot schedule the second one. The init node writes a
+// HelmChartConfig limiting it to one replica before rke2-server starts.
+func TestTemplates_CiliumSingleNodeOperator(t *testing.T) {
+	init := readTemplate(t, "init.yml.tmpl")
+	playbook := readTemplate(t, "playbook.yml.tmpl")
+
+	assert.Equal(t, 1, strings.Count(playbook, "rke2_node_count: {{.NodeCount}}"), "init play must receive the node count")
+
+	manifest := "/var/lib/rancher/rke2/server/manifests/rke2-cilium-config.yaml"
+	assert.Contains(t, init, manifest)
+	assert.Contains(t, init, "kind: HelmChartConfig")
+	assert.Contains(t, init, "name: rke2-cilium\n")
+	assert.Contains(t, init, "replicas: 1")
+	assert.Contains(t, init, "rke2_cni == 'cilium' and rke2_node_count | int == 1")
+
+	writeIdx := strings.Index(init, manifest)
+	startIdx := strings.Index(init, "Enable and start RKE2 Server")
+	assert.NotEqual(t, -1, writeIdx)
+	assert.Less(t, writeIdx, startIdx, "HelmChartConfig must exist before rke2-server starts")
+}
+
 func readTemplate(t *testing.T, name string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("templates", name))

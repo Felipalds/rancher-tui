@@ -20,6 +20,29 @@
       cni: {{ rke2_cni }}
     mode: '0600'
 
+- name: Create RKE2 manifests directory
+  file:
+    path: /var/lib/rancher/rke2/server/manifests
+    state: directory
+    mode: '0755'
+  when: rke2_cni == 'cilium' and rke2_node_count | int == 1
+
+- name: Limit Cilium operator to one replica on single-node clusters
+  copy:
+    dest: /var/lib/rancher/rke2/server/manifests/rke2-cilium-config.yaml
+    content: |
+      apiVersion: helm.cattle.io/v1
+      kind: HelmChartConfig
+      metadata:
+        name: rke2-cilium
+        namespace: kube-system
+      spec:
+        valuesContent: |-
+          operator:
+            replicas: 1
+    mode: '0600'
+  when: rke2_cni == 'cilium' and rke2_node_count | int == 1
+
 - name: Enable and start RKE2 Server
   systemd:
     name: rke2-server
