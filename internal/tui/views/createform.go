@@ -1974,6 +1974,16 @@ func deployCluster(name string, clusterConfig *config.ClusterConfig) {
 	writeLog(fmt.Sprintf("Orchestrator: %s", cfg.Orchestrator))
 	writeLog(fmt.Sprintf("Instance Count: %d", cfg.InstanceCount))
 
+	// Fail fast when the AWS profile has no usable session, before OpenTofu starts.
+	if profile, _ := cfg.ProviderConfig["profile"].(string); profile != "" {
+		writeLog(fmt.Sprintf("Checking AWS session for profile %q...", profile))
+		if err := preflight.CheckProfileSession(profile); err != nil {
+			writeLog(fmt.Sprintf("ERROR: %v", err))
+			updateClusterStatus(name, "failed")
+			return
+		}
+	}
+
 	// Create build directory for this cluster
 	buildDir := filepath.Join("clusters", name)
 	if err := os.MkdirAll(buildDir, 0755); err != nil {
