@@ -1722,6 +1722,8 @@ func (m *CreateFormModel) loadProfileIntoForm(profileName string) {
 	}
 	m.syncCustomAMIVisibility()
 
+	m.selectOption(fieldCNI, "canal")
+
 	m.fields[fieldInstanceType].input.SetValue(profile.InstanceType)
 	m.fields[fieldSSHKeyName].input.SetValue(profile.SSHKeyName)
 	m.fields[fieldSSHKeyPath].input.SetValue(profile.SSHPrivateKeyPath)
@@ -1958,7 +1960,8 @@ func (m CreateFormModel) renderProfileSelector(baseView string) string {
 	selectorBox := selectorStyle.Render(selector)
 
 	// Overlay the selector in the center
-	return lipgloss.Place(m.width, m.height,
+	return lipgloss.Place(
+		m.width, m.height,
 		lipgloss.Center, lipgloss.Center,
 		selectorBox,
 		lipgloss.WithWhitespaceChars(" "),
@@ -1970,7 +1973,7 @@ func (m CreateFormModel) renderProfileSelector(baseView string) string {
 func deployCluster(name string, clusterConfig *config.ClusterConfig) {
 	// Create log file for this deployment
 	logPath := fmt.Sprintf("logs/%s.log", name)
-	os.MkdirAll("logs", 0755)
+	os.MkdirAll("logs", 0o755)
 
 	// Create log file
 	logFile, err := os.Create(logPath)
@@ -2011,7 +2014,7 @@ func deployCluster(name string, clusterConfig *config.ClusterConfig) {
 
 	// Create build directory for this cluster
 	buildDir := filepath.Join("clusters", name)
-	if err := os.MkdirAll(buildDir, 0755); err != nil {
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
 		writeLog(fmt.Sprintf("ERROR: Failed to create build directory: %v", err))
 		updateClusterStatus(name, "failed")
 		return

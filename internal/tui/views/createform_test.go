@@ -327,3 +327,15 @@ func TestCreateForm_ProfileCarriesCNI(t *testing.T) {
 	m.loadProfileIntoForm("cilium-profile")
 	assert.Equal(t, "cilium", m.fields[fieldCNI].options[m.fields[fieldCNI].selected])
 }
+
+func TestCreateForm_LoadProfileWithoutCNIResetsToCanal(t *testing.T) {
+	m := filledAWSForm()
+	m.profiles = &config.ProfilesConfig{Profiles: make(map[string]*config.Profile)}
+	m.profiles.AddProfile("cilium-profile", &config.Profile{CNI: "cilium"})
+	m.profiles.AddProfile("legacy-profile", &config.Profile{Region: "us-east-1"})
+
+	m.loadProfileIntoForm("cilium-profile")
+	m.loadProfileIntoForm("legacy-profile")
+
+	assert.Equal(t, "canal", m.fields[fieldCNI].options[m.fields[fieldCNI].selected])
+}
