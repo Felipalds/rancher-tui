@@ -60,3 +60,29 @@ func TestCloudCredentialsSSOProfileRoundTrip(t *testing.T) {
 	assert.Empty(t, got.AccessKey)
 	assert.Empty(t, got.SecretKey)
 }
+
+func TestValidateAuth(t *testing.T) {
+	tests := []struct {
+		name                       string
+		profile, accessKey, secret string
+		wantErr                    bool
+	}{
+		{"profile only", "dev-sso", "", "", false},
+		{"key pair", "", "AKIA", "s", false},
+		{"profile and keys", "dev-sso", "AKIA", "s", true},
+		{"profile and access key only", "dev-sso", "AKIA", "", true},
+		{"access key without secret", "", "AKIA", "", true},
+		{"secret without access key", "", "", "s", true},
+		{"nothing", "", "", "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateAuth(tt.profile, tt.accessKey, tt.secret)
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}

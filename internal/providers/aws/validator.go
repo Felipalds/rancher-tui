@@ -2,6 +2,8 @@ package aws
 
 import (
 	"fmt"
+
+	"github.com/Felipalds/rancher-tui/internal/credentials"
 )
 
 // Validate validates AWS-specific configuration
@@ -23,12 +25,8 @@ func Validate(config map[string]interface{}) error {
 	profile, _ := config["profile"].(string)
 	accessKey, _ := config["access_key"].(string)
 	secretKey, _ := config["secret_key"].(string)
-	if profile != "" {
-		if accessKey != "" || secretKey != "" {
-			return fmt.Errorf("AWS config: 'profile' and 'access_key'/'secret_key' are mutually exclusive")
-		}
-	} else if accessKey == "" || secretKey == "" {
-		return fmt.Errorf("AWS config: 'access_key' and 'secret_key' are required unless 'profile' is set")
+	if err := credentials.ValidateAuth(profile, accessKey, secretKey); err != nil {
+		return fmt.Errorf("AWS config: %w", err)
 	}
 
 	// Validate instance count if present
