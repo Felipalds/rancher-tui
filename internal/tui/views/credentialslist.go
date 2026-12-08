@@ -170,7 +170,7 @@ func (m *CredentialsListModel) updateTable() {
 			displayKey = maskKey(cred.AccessKey)
 		}
 
-		// Show the SSO profile in place of a masked key when one is used
+		// Show the AWS profile in place of a masked key when one is used
 		if cred.Profile != "" {
 			displayKey = "profile: " + cred.Profile
 		}

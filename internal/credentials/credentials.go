@@ -16,7 +16,7 @@ type CloudCredentials struct {
 }
 
 // AWSCredential authenticates either with an access key pair or with a named
-// AWS CLI profile backed by SSO (run `aws sso login --profile <name>` first).
+// AWS CLI profile, whatever credential type the profile uses.
 type AWSCredential struct {
 	Name          string `yaml:"name"`
 	AccessKey     string `yaml:"access_key,omitempty"`
@@ -26,7 +26,7 @@ type AWSCredential struct {
 }
 
 // ProviderAuth returns the provider config keys that authenticate with AWS:
-// the profile name for SSO, otherwise the access key pair.
+// the profile name, otherwise the access key pair.
 func (a AWSCredential) ProviderAuth() map[string]interface{} {
 	if a.Profile != "" {
 		return map[string]interface{}{"profile": a.Profile}
@@ -134,7 +134,7 @@ func (a *AWSCredential) Validate() error {
 	return ValidateAuth(a.Profile, a.AccessKey, a.SecretKey)
 }
 
-// ValidateAuth checks an AWS authentication choice: an SSO profile alone, or a
+// ValidateAuth checks an AWS authentication choice: an AWS profile alone, or a
 // complete access key pair. It is the single rule shared by the credential
 // record and the AWS provider's config validation.
 func ValidateAuth(profile, accessKey, secretKey string) error {
