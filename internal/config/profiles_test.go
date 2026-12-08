@@ -8,6 +8,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestProfilesConfig_CNIRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profiles.yaml")
+
+	cfg := &ProfilesConfig{Profiles: make(map[string]*Profile)}
+	cfg.AddProfile("prod", &Profile{Region: "us-east-1", CNI: "cilium"})
+	require.NoError(t, cfg.Save(path))
+
+	loaded, err := LoadProfiles(path)
+	require.NoError(t, err)
+	got, err := loaded.GetProfile("prod")
+	require.NoError(t, err)
+	assert.Equal(t, "cilium", got.CNI)
+}
+
 func TestProfilesConfig_AddAndGet(t *testing.T) {
 	cfg := &ProfilesConfig{Profiles: make(map[string]*Profile)}
 
