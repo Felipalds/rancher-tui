@@ -22,7 +22,7 @@ func NewCredentialsListModel() CredentialsListModel {
 		{Title: "Name", Width: 25},
 		{Title: "Provider", Width: 12},
 		{Title: "Region", Width: 15},
-		{Title: "Access Key", Width: 20},
+		{Title: "Auth", Width: 20},
 	}
 
 	t := table.New(
@@ -165,14 +165,21 @@ func (m *CredentialsListModel) updateTable() {
 			continue
 		}
 
-		// Mask access key for security
-		maskedKey := maskKey(cred.AccessKey)
+		var displayKey string
+		if cred.AccessKey != "" {
+			displayKey = maskKey(cred.AccessKey)
+		}
+
+		// Show the SSO profile in place of a masked key when one is used
+		if cred.Profile != "" {
+			displayKey = "profile: " + cred.Profile
+		}
 
 		rows = append(rows, table.Row{
 			cred.Name,
 			"AWS",
 			cred.DefaultRegion,
-			maskedKey,
+			displayKey,
 		})
 	}
 
