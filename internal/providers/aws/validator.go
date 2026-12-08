@@ -8,8 +8,6 @@ import (
 func Validate(config map[string]interface{}) error {
 	// Required fields
 	requiredFields := []string{
-		"access_key",
-		"secret_key",
 		"region",
 		"subnet_id",
 		"security_group_id",
@@ -19,6 +17,18 @@ func Validate(config map[string]interface{}) error {
 		if v, ok := config[field].(string); !ok || v == "" {
 			return fmt.Errorf("AWS config: '%s' is required", field)
 		}
+	}
+
+	// Authenticate with either an SSO profile or an access key pair.
+	profile, _ := config["profile"].(string)
+	accessKey, _ := config["access_key"].(string)
+	secretKey, _ := config["secret_key"].(string)
+	if profile != "" {
+		if accessKey != "" || secretKey != "" {
+			return fmt.Errorf("AWS config: 'profile' and 'access_key'/'secret_key' are mutually exclusive")
+		}
+	} else if accessKey == "" || secretKey == "" {
+		return fmt.Errorf("AWS config: 'access_key' and 'secret_key' are required unless 'profile' is set")
 	}
 
 	// Validate instance count if present

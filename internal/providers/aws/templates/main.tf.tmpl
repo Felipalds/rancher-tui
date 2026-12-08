@@ -9,8 +9,12 @@ terraform {
 
 provider "aws" {
   region     = "{{.Region}}"
+{{- if .Profile}}
+  profile    = "{{.Profile}}"
+{{- else}}
   access_key = "{{.AccessKey}}"
   secret_key = "{{.SecretKey}}"
+{{- end}}
 }
 
 {{if .UseAMILookup}}

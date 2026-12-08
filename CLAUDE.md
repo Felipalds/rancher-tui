@@ -90,7 +90,7 @@ make clean          # remove binary + coverage files
 | File | Content |
 |---|---|
 | `config.yaml` | Cluster definitions with status, IPs, timestamps |
-| `cloud-credentials.yaml` | AWS access/secret key pairs |
+| `cloud-credentials.yaml` | AWS access/secret key pairs or SSO profiles |
 | `profiles.yaml` | Saved infrastructure profiles |
 | `amis.yaml` | AMI catalog (distro/region/AMI-ID) |
 

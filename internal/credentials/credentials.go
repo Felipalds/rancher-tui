@@ -16,11 +16,23 @@ type CloudCredentials struct {
 }
 
 // AWSCredential represents AWS access credentials
+// AWSCredential authenticates either with an access key pair or with a named
+// AWS CLI profile backed by SSO (run `aws sso login --profile <name>` first).
 type AWSCredential struct {
 	Name          string `yaml:"name"`
-	AccessKey     string `yaml:"access_key"`
-	SecretKey     string `yaml:"secret_key"`
+	AccessKey     string `yaml:"access_key,omitempty"`
+	SecretKey     string `yaml:"secret_key,omitempty"`
+	Profile       string `yaml:"profile,omitempty"`
 	DefaultRegion string `yaml:"default_region,omitempty"`
+}
+
+// ProviderAuth returns the provider config keys that authenticate with AWS:
+// the profile name for SSO, otherwise the access key pair.
+func (a AWSCredential) ProviderAuth() map[string]interface{} {
+	if a.Profile != "" {
+		return map[string]interface{}{"profile": a.Profile}
+	}
+	return map[string]interface{}{"access_key": a.AccessKey, "secret_key": a.SecretKey}
 }
 
 // LoadCredentials loads credentials from file
@@ -120,11 +132,18 @@ func (a *AWSCredential) Validate() error {
 	if a.Name == "" {
 		return fmt.Errorf("credential name is required")
 	}
+	hasKeys := a.AccessKey != "" || a.SecretKey != ""
+	if a.Profile != "" {
+		if hasKeys {
+			return fmt.Errorf("use either an AWS profile or an access key pair, not both")
+		}
+		return nil
+	}
 	if a.AccessKey == "" {
-		return fmt.Errorf("AWS access key is required")
+		return fmt.Errorf("AWS access key is required (or set an AWS profile)")
 	}
 	if a.SecretKey == "" {
-		return fmt.Errorf("AWS secret key is required")
+		return fmt.Errorf("AWS secret key is required (or set an AWS profile)")
 	}
 	return nil
 }
