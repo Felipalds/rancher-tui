@@ -1,6 +1,9 @@
 package rke2
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -47,6 +50,84 @@ func TestRKE2Config_FromMap_EmptyVersionFallsBackToDefault(t *testing.T) {
 	cfg.FromMap(map[string]interface{}{"rke2_version": ""})
 
 	assert.Equal(t, defaultVersion, cfg.RKE2Version)
+}
+
+func TestRKE2Config_FromMap_CNI(t *testing.T) {
+	tests := []struct {
+		name string
+		in   map[string]interface{}
+		want string
+	}{
+		{"unset defaults to canal", map[string]interface{}{}, "canal"},
+		{"empty defaults to canal", map[string]interface{}{"cni": ""}, "canal"},
+		{"calico is honoured", map[string]interface{}{"cni": "calico"}, "calico"},
+		{"cilium is honoured", map[string]interface{}{"cni": "cilium"}, "cilium"},
+		{"flannel is honoured", map[string]interface{}{"cni": "flannel"}, "flannel"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &RKE2Config{}
+			cfg.FromMap(tt.in)
+			assert.Equal(t, tt.want, cfg.CNI)
+		})
+	}
+}
+
+func TestOrchestrator_ValidateCNI(t *testing.T) {
+	tests := []struct {
+		name    string
+		cni     interface{}
+		wantErr bool
+	}{
+		{"missing is fine", nil, false},
+		{"canal", "canal", false},
+		{"calico", "calico", false},
+		{"cilium", "cilium", false},
+		{"flannel", "flannel", false},
+		{"unknown plugin rejected", "weave", true},
+		{"case must match RKE2 key", "Calico", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := map[string]interface{}{}
+			if tt.cni != nil {
+				cfg["cni"] = tt.cni
+			}
+			err := NewOrchestrator().Validate(cfg)
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+// The CNI is chosen at install time: the init node must write it to
+// config.yaml before rke2-server starts, and joining nodes must agree.
+func TestTemplates_WriteCNIConfig(t *testing.T) {
+	init := readTemplate(t, "init.yml.tmpl")
+	join := readTemplate(t, "join.yml.tmpl")
+	playbook := readTemplate(t, "playbook.yml.tmpl")
+
+	assert.Contains(t, playbook, `rke2_cni: "{{.CNI}}"`, "init and join plays must receive the CNI")
+	assert.Equal(t, 2, strings.Count(playbook, `rke2_cni: "{{.CNI}}"`))
+
+	writeIdx := strings.Index(init, "cni: {{ rke2_cni }}")
+	startIdx := strings.Index(init, "Enable and start RKE2 Server")
+	assert.NotEqual(t, -1, writeIdx, "init must write cni into config.yaml")
+	assert.Less(t, writeIdx, startIdx, "cni must be written before rke2-server starts")
+
+	assert.Contains(t, join, "cni: {{ rke2_cni }}", "join config must carry the same CNI")
+}
+
+func readTemplate(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("templates", name))
+	assert.NoError(t, err)
+	return string(raw)
 }
 
 func TestGetRequiredFields_VersionDefaults(t *testing.T) {

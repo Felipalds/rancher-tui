@@ -19,6 +19,7 @@
     content: |
       server: {{ server_url }}
       token: {{ token }}
+      cni: {{ rke2_cni }}
     mode: '0600'
 
 - name: Enable and start RKE2 Server

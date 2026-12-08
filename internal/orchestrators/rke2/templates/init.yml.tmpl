@@ -7,6 +7,19 @@
   args:
     creates: /usr/local/bin/rke2
 
+- name: Create RKE2 config directory
+  file:
+    path: /etc/rancher/rke2
+    state: directory
+    mode: '0755'
+
+- name: Write RKE2 config (CNI)
+  copy:
+    dest: /etc/rancher/rke2/config.yaml
+    content: |
+      cni: {{ rke2_cni }}
+    mode: '0600'
+
 - name: Enable and start RKE2 Server
   systemd:
     name: rke2-server

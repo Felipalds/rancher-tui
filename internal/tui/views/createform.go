@@ -11,6 +11,7 @@ import (
 	"github.com/Felipalds/rancher-tui/internal/config"
 	"github.com/Felipalds/rancher-tui/internal/core"
 	"github.com/Felipalds/rancher-tui/internal/credentials"
+	"github.com/Felipalds/rancher-tui/internal/orchestrators/rke2"
 	"github.com/Felipalds/rancher-tui/internal/preflight"
 	"github.com/Felipalds/rancher-tui/internal/providers/aws"
 	"github.com/Felipalds/rancher-tui/internal/workflow"
@@ -57,28 +58,29 @@ const (
 	fieldSSHKeyPath     = 14
 	fieldSSHUser        = 15
 	fieldK8sVersion     = 16
-	fieldDeployRancher  = 17
-	fieldRancherPrime   = 18
-	fieldRancherVersion = 19
-	fieldBootstrapPwd   = 20
-	fieldImageTag       = 21
-	fieldDebugMode      = 22
-	fieldHostPort       = 23 // Docker-only: custom HTTPS port
+	fieldCNI            = 17 // RKE2-only: CNI plugin chosen at install time
+	fieldDeployRancher  = 18
+	fieldRancherPrime   = 19
+	fieldRancherVersion = 20
+	fieldBootstrapPwd   = 21
+	fieldImageTag       = 22
+	fieldDebugMode      = 23
+	fieldHostPort       = 24 // Docker-only: custom HTTPS port
 
 	// Harvester/Vagrant local-install fields (appended so existing indices stay
 	// stable). Shown only on the Vagrant + Harvester path.
-	fieldHvPassword  = 24
-	fieldHvToken     = 25
-	fieldHvVIP       = 26
-	fieldHvVIPMode   = 27
-	fieldHvNodeCPU   = 28
-	fieldHvNodeMem   = 29
-	fieldHvNodeDisk  = 30
-	fieldHvSubnet    = 31
-	fieldHvNTP       = 32
-	fieldHvMgmtIface = 33
-	fieldHvISOPath   = 34
-	fieldHvFirmware  = 35
+	fieldHvPassword  = 25
+	fieldHvToken     = 26
+	fieldHvVIP       = 27
+	fieldHvVIPMode   = 28
+	fieldHvNodeCPU   = 29
+	fieldHvNodeMem   = 30
+	fieldHvNodeDisk  = 31
+	fieldHvSubnet    = 32
+	fieldHvNTP       = 33
+	fieldHvMgmtIface = 34
+	fieldHvISOPath   = 35
+	fieldHvFirmware  = 36
 )
 
 // harvesterOnlyFields are shown only on the local Harvester (libvirt) path.
@@ -300,49 +302,56 @@ func (m *CreateFormModel) initFields() {
 			input:       m.createTextInput("v1.33.7+rke2r1", 30, 40),
 			placeholder: "v1.33.7+rke2r1",
 		},
-		// [17] Deploy Rancher
+		// [17] CNI (RKE2 only)
+		{
+			fieldType: FieldSelect,
+			label:     "CNI",
+			options:   rke2.CNIPlugins,
+			selected:  0,
+		},
+		// [18] Deploy Rancher
 		{
 			fieldType: FieldSelect,
 			label:     "Deploy Rancher",
 			options:   []string{"No", "Yes"},
 			selected:  0,
 		},
-		// [18] Rancher Prime
+		// [19] Rancher Prime
 		{
 			fieldType: FieldSelect,
 			label:     "Rancher Prime",
 			options:   []string{"No", "Yes"},
 			selected:  0,
 		},
-		// [19] Rancher Version
+		// [20] Rancher Version
 		{
 			fieldType:   FieldText,
 			label:       "Rancher Version",
 			input:       m.createTextInput("2.11.7", 20, 30),
 			placeholder: "2.11.7",
 		},
-		// [20] Bootstrap Password
+		// [21] Bootstrap Password
 		{
 			fieldType:   FieldText,
 			label:       "Bootstrap Password",
 			input:       m.createTextInput("admin", 50, 40),
 			placeholder: "admin",
 		},
-		// [21] Image Tag (hotfix)
+		// [22] Image Tag (hotfix)
 		{
 			fieldType:   FieldText,
 			label:       "Image Tag (hotfix)",
 			input:       m.createTextInput("", 60, 50),
 			placeholder: "e.g. v0.0.0-hotfix-abc123.1",
 		},
-		// [22] Debug Mode
+		// [23] Debug Mode
 		{
 			fieldType: FieldSelect,
 			label:     "Debug Mode",
 			options:   []string{"No", "Yes"},
 			selected:  0,
 		},
-		// [23] Host Port (Docker-only)
+		// [24] Host Port (Docker-only)
 		{
 			fieldType:   FieldText,
 			label:       "Host Port (HTTPS)",
@@ -350,7 +359,7 @@ func (m *CreateFormModel) initFields() {
 			placeholder: "443",
 			hidden:      true, // Only visible in Docker mode
 		},
-		// [24] Harvester: Node Password
+		// [25] Harvester: Node Password
 		{
 			fieldType:   FieldText,
 			label:       "Node Password",
@@ -358,7 +367,7 @@ func (m *CreateFormModel) initFields() {
 			placeholder: "p@ssword",
 			hidden:      true,
 		},
-		// [25] Harvester: Cluster Token
+		// [26] Harvester: Cluster Token
 		{
 			fieldType:   FieldText,
 			label:       "Cluster Token",
@@ -366,7 +375,7 @@ func (m *CreateFormModel) initFields() {
 			placeholder: "token",
 			hidden:      true,
 		},
-		// [26] Harvester: Cluster VIP (static, outside the DHCP range .100-.200)
+		// [27] Harvester: Cluster VIP (static, outside the DHCP range .100-.200)
 		{
 			fieldType:   FieldText,
 			label:       "Cluster VIP",
@@ -374,7 +383,7 @@ func (m *CreateFormModel) initFields() {
 			placeholder: "192.168.0.50",
 			hidden:      true,
 		},
-		// [27] Harvester: VIP Mode (static default so the VIP is deterministic)
+		// [28] Harvester: VIP Mode (static default so the VIP is deterministic)
 		{
 			fieldType: FieldSelect,
 			label:     "VIP Mode",
@@ -382,7 +391,7 @@ func (m *CreateFormModel) initFields() {
 			selected:  0,
 			hidden:    true,
 		},
-		// [28] Harvester: CPUs per Node
+		// [29] Harvester: CPUs per Node
 		{
 			fieldType:   FieldText,
 			label:       "CPUs per Node",
@@ -390,7 +399,7 @@ func (m *CreateFormModel) initFields() {
 			placeholder: "8",
 			hidden:      true,
 		},
-		// [29] Harvester: Memory per Node (MB)
+		// [30] Harvester: Memory per Node (MB)
 		{
 			fieldType:   FieldText,
 			label:       "Memory per Node (MB)",
@@ -398,7 +407,7 @@ func (m *CreateFormModel) initFields() {
 			placeholder: "16384",
 			hidden:      true,
 		},
-		// [30] Harvester: Disk per Node (GB)
+		// [31] Harvester: Disk per Node (GB)
 		{
 			fieldType:   FieldText,
 			label:       "Disk per Node (GB)",
@@ -406,7 +415,7 @@ func (m *CreateFormModel) initFields() {
 			placeholder: "250",
 			hidden:      true,
 		},
-		// [31] Harvester: Network Subnet
+		// [32] Harvester: Network Subnet
 		{
 			fieldType:   FieldText,
 			label:       "Network Subnet",
@@ -414,7 +423,7 @@ func (m *CreateFormModel) initFields() {
 			placeholder: "192.168.0.0/24",
 			hidden:      true,
 		},
-		// [32] Harvester: NTP Servers
+		// [33] Harvester: NTP Servers
 		{
 			fieldType:   FieldText,
 			label:       "NTP Servers",
@@ -422,7 +431,7 @@ func (m *CreateFormModel) initFields() {
 			placeholder: "comma-separated",
 			hidden:      true,
 		},
-		// [33] Harvester: Management Interface
+		// [34] Harvester: Management Interface
 		{
 			fieldType:   FieldText,
 			label:       "Mgmt Interface",
@@ -430,7 +439,7 @@ func (m *CreateFormModel) initFields() {
 			placeholder: "enp1s0",
 			hidden:      true,
 		},
-		// [34] Harvester: Local ISO file (optional override)
+		// [35] Harvester: Local ISO file (optional override)
 		{
 			fieldType:   FieldText,
 			label:       "Local ISO File (optional)",
@@ -438,7 +447,7 @@ func (m *CreateFormModel) initFields() {
 			placeholder: "/path/to/harvester-v1.4.1-amd64.iso",
 			hidden:      true,
 		},
-		// [35] Harvester: Firmware (UEFI needs OVMF/edk2 on the host)
+		// [36] Harvester: Firmware (UEFI needs OVMF/edk2 on the host)
 		{
 			fieldType: FieldSelect,
 			label:     "Firmware",
@@ -479,6 +488,7 @@ func (m *CreateFormModel) syncInstallMethodVisibility() {
 	// In Docker mode, hide K8s-specific fields only (cloud fields stay visible)
 	m.fields[fieldK8sDistro].hidden = isDocker
 	m.fields[fieldK8sVersion].hidden = isDocker
+	m.fields[fieldCNI].hidden = isDocker || !m.isRKE2Distro()
 	m.fields[fieldDeployRancher].hidden = isDocker // Always true in Docker mode
 
 	// Host Port is only visible in Docker mode
@@ -497,6 +507,21 @@ func (m *CreateFormModel) syncInstallMethodVisibility() {
 func (m *CreateFormModel) isLocalProvider() bool {
 	provider := m.fields[fieldProvider].options[m.fields[fieldProvider].selected]
 	return strings.Contains(provider, "libvirt")
+}
+
+// isRKE2Distro returns true when the selected distribution is RKE2.
+func (m *CreateFormModel) isRKE2Distro() bool {
+	distro := m.fields[fieldK8sDistro].options[m.fields[fieldK8sDistro].selected]
+	return distro == "RKE2"
+}
+
+// selectedCNI returns the CNI plugin chosen for an RKE2 cluster, or "" for any
+// other distribution (the orchestrators only read it for RKE2).
+func (m *CreateFormModel) selectedCNI() string {
+	if m.isDockerMode() || !m.isRKE2Distro() {
+		return ""
+	}
+	return m.fields[fieldCNI].options[m.fields[fieldCNI].selected]
 }
 
 // isHarvesterDistro returns true when the selected distribution is Harvester.
@@ -542,7 +567,7 @@ func (m *CreateFormModel) coupleProviderAndDistro(changed int) {
 // Harvester version picker on the Vagrant path (see syncProviderVisibility).
 var awsOnlyFields = []int{
 	fieldCredentials, fieldRegion, fieldSubnetID, fieldSecurityGroup,
-	fieldInstanceType,
+	fieldInstanceType, fieldCNI,
 	fieldSSHKeyName, fieldSSHKeyPath, fieldSSHUser,
 	fieldRancherPrime, fieldRancherVersion, fieldBootstrapPwd,
 	fieldImageTag, fieldDebugMode, fieldHostPort,
@@ -956,6 +981,9 @@ func (m *CreateFormModel) loadSavedClusterIntoForm(sc *config.SavedCluster) {
 	if v, ok := cfg.Kubernetes.Config["version"].(string); ok {
 		m.fields[fieldK8sVersion].input.SetValue(v)
 	}
+	if v, ok := cfg.Kubernetes.Config["cni"].(string); ok && v != "" {
+		m.selectOption(fieldCNI, v)
+	}
 	m.fields[fieldRancherVersion].input.SetValue(cfg.Rancher.Version)
 	m.fields[fieldBootstrapPwd].input.SetValue(cfg.Rancher.BootstrapPassword)
 	m.fields[fieldImageTag].input.SetValue(cfg.Rancher.ImageTag)
@@ -1254,6 +1282,7 @@ func (m CreateFormModel) collectCloudParams() (cloudClusterParams, string) {
 	sshPrivateKeyPath := strings.TrimSpace(m.fields[fieldSSHKeyPath].input.Value())
 	sshUser := m.fields[fieldSSHUser].input.Value()
 	k8sVersion := m.fields[fieldK8sVersion].input.Value()
+	cni := m.selectedCNI()
 	deployRancher := m.fields[fieldDeployRancher].options[m.fields[fieldDeployRancher].selected] == "Yes"
 	rancherPrime := m.fields[fieldRancherPrime].options[m.fields[fieldRancherPrime].selected] == "Yes"
 	rancherVersion := m.fields[fieldRancherVersion].input.Value()
@@ -1300,6 +1329,7 @@ func (m CreateFormModel) collectCloudParams() (cloudClusterParams, string) {
 		credential:        credential,
 		distro:            k8sDistro,
 		version:           k8sVersion,
+		cni:               cni,
 		region:            region,
 		subnet:            subnet,
 		securityGroup:     securityGroup,
@@ -1328,6 +1358,7 @@ type cloudClusterParams struct {
 	credential        string
 	distro            string
 	version           string
+	cni               string
 	region            string
 	subnet            string
 	securityGroup     string
@@ -1351,6 +1382,10 @@ type cloudClusterParams struct {
 // are injected by the caller — the live keys when deploying, and empty when
 // saving (saved clusters keep only a credential reference).
 func (p cloudClusterParams) toClusterConfig(accessKey, secretKey string) *config.ClusterConfig {
+	kubernetesConfig := map[string]interface{}{config.VersionKeyFor(p.distro): p.version}
+	if p.cni != "" {
+		kubernetesConfig["cni"] = p.cni
+	}
 	return &config.ClusterConfig{
 		Provider: config.ProviderSection{
 			Type: strings.ToLower(p.provider),
@@ -1369,7 +1404,7 @@ func (p cloudClusterParams) toClusterConfig(accessKey, secretKey string) *config
 			Distribution: strings.ToLower(p.distro),
 			// The orchestrators read their own version key (rke2_version,
 			// k3s_version, ...), so store it under that name (PR #18 fix).
-			Config: map[string]interface{}{config.VersionKeyFor(p.distro): p.version},
+			Config: kubernetesConfig,
 		},
 		SSH: config.SSHSection{
 			KeyName:        p.sshKeyName,
@@ -1691,6 +1726,9 @@ func (m *CreateFormModel) loadProfileIntoForm(profileName string) {
 	m.fields[fieldSSHKeyName].input.SetValue(profile.SSHKeyName)
 	m.fields[fieldSSHKeyPath].input.SetValue(profile.SSHPrivateKeyPath)
 	m.fields[fieldSSHUser].input.SetValue(profile.SSHUser)
+	if profile.CNI != "" {
+		m.selectOption(fieldCNI, profile.CNI)
+	}
 }
 
 // validateCloudRequired returns a user-facing message for the first missing
@@ -1756,6 +1794,7 @@ func (m CreateFormModel) profileFromForm() *config.Profile {
 		SSHKeyName:        m.fields[fieldSSHKeyName].input.Value(),
 		SSHPrivateKeyPath: m.fields[fieldSSHKeyPath].input.Value(),
 		SSHUser:           m.fields[fieldSSHUser].input.Value(),
+		CNI:               m.selectedCNI(),
 	}
 }
 

@@ -260,3 +260,70 @@ func TestCreateForm_IsLibvirtProvider(t *testing.T) {
 	m.fields[fieldProvider].selected = awsIdx
 	assert.False(t, m.isLocalProvider())
 }
+
+func TestCreateForm_CNIVisibility(t *testing.T) {
+	tests := []struct {
+		name     string
+		distro   string
+		docker   bool
+		provider string
+		wantShow bool
+	}{
+		{"RKE2 on AWS shows CNI", "RKE2", false, "AWS", true},
+		{"K3s hides CNI", "K3s", false, "AWS", false},
+		{"Docker install hides CNI", "RKE2", true, "AWS", false},
+		{"Harvester on libvirt hides CNI", "Harvester", false, "libvirt", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := NewCreateFormModel()
+			m.selectOption(fieldK8sDistro, tt.distro)
+			if tt.docker {
+				m.selectOption(fieldInstallMethod, "Docker")
+			}
+			m.fields[fieldProvider].selected = providerOptionIndex(&m, tt.provider)
+			m.syncProviderVisibility()
+
+			assert.Equal(t, !tt.wantShow, m.fields[fieldCNI].hidden)
+		})
+	}
+}
+
+func TestCreateForm_CNIReachesClusterConfig(t *testing.T) {
+	m := filledAWSForm()
+	m.selectOption(fieldCNI, "calico")
+
+	p, problem := m.collectCloudParams()
+	assert.Empty(t, problem)
+	assert.Equal(t, "calico", p.cni)
+
+	cfg := p.toClusterConfig("", "")
+	assert.Equal(t, "calico", cfg.Kubernetes.Config["cni"])
+}
+
+func TestCreateForm_CNIIgnoredForK3s(t *testing.T) {
+	m := filledAWSForm()
+	m.selectOption(fieldK8sDistro, "K3s")
+	m.selectOption(fieldCNI, "calico")
+
+	p, problem := m.collectCloudParams()
+	assert.Empty(t, problem)
+	assert.Empty(t, p.cni)
+
+	cfg := p.toClusterConfig("", "")
+	_, ok := cfg.Kubernetes.Config["cni"]
+	assert.False(t, ok, "K3s must not carry a CNI key")
+}
+
+func TestCreateForm_ProfileCarriesCNI(t *testing.T) {
+	m := filledAWSForm()
+	m.selectOption(fieldCNI, "cilium")
+	assert.Equal(t, "cilium", m.profileFromForm().CNI)
+
+	m.selectOption(fieldCNI, "canal")
+	m.profiles = &config.ProfilesConfig{Profiles: make(map[string]*config.Profile)}
+	m.profiles.AddProfile("cilium-profile", &config.Profile{CNI: "cilium"})
+	m.loadProfileIntoForm("cilium-profile")
+	assert.Equal(t, "cilium", m.fields[fieldCNI].options[m.fields[fieldCNI].selected])
+}

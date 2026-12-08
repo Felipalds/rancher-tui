@@ -1,6 +1,9 @@
 package rke2
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/Felipalds/rancher-tui/internal/core"
 )
 
@@ -13,6 +16,7 @@ type RKE2Config struct {
 	BootstrapPassword string
 	ImageTag          string
 	Debug             bool
+	CNI               string
 	InitTasks         string
 	JoinTasks         string
 	AddonTasks        string
@@ -22,7 +26,26 @@ const (
 	defaultVersion           = "v1.33.7+rke2r1"
 	defaultRancherVersion    = "2.10.2"
 	defaultBootstrapPassword = "admin"
+	defaultCNI               = "canal"
 )
+
+// CNIPlugins are the primary CNI plugins RKE2 bundles and that can be chosen
+// at install time. RKE2 does not support changing the CNI on a running cluster.
+var CNIPlugins = []string{"canal", "calico", "cilium", "flannel"}
+
+// ValidateCNI returns an error when cni is not a CNI plugin RKE2 bundles.
+// An empty value means the default (canal).
+func ValidateCNI(cni string) error {
+	if cni == "" {
+		return nil
+	}
+	for _, p := range CNIPlugins {
+		if cni == p {
+			return nil
+		}
+	}
+	return fmt.Errorf("unsupported CNI %q: must be one of %s", cni, strings.Join(CNIPlugins, ", "))
+}
 
 // FromMap creates RKE2Config from a map
 func (c *RKE2Config) FromMap(m map[string]interface{}) {
@@ -54,10 +77,16 @@ func (c *RKE2Config) FromMap(m map[string]interface{}) {
 	if v, ok := m["rancher_debug"].(bool); ok {
 		c.Debug = v
 	}
+	if v, ok := m["cni"].(string); ok && v != "" {
+		c.CNI = v
+	}
 
 	// Apply defaults
 	if c.RKE2Version == "" {
 		c.RKE2Version = defaultVersion
+	}
+	if c.CNI == "" {
+		c.CNI = defaultCNI
 	}
 	if c.RancherVersion == "" {
 		c.RancherVersion = defaultRancherVersion

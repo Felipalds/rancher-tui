@@ -31,8 +31,8 @@ func (o *Orchestrator) Name() core.OrchestratorType {
 func (o *Orchestrator) Validate(config map[string]interface{}) error {
 	// RKE2 version is optional, has a default
 	// Rancher version is optional, has a default
-	// No strict validation needed for now
-	return nil
+	cni, _ := config["cni"].(string)
+	return ValidateCNI(cni)
 }
 
 // GeneratePlaybook generates the Ansible playbook for RKE2 deployment

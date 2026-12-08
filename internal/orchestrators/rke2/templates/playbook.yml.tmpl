@@ -3,6 +3,7 @@
   become: yes
   vars:
     rke2_version: "{{.RKE2Version}}"
+    rke2_cni: "{{.CNI}}"
 
   tasks:
 {{.InitTasks}}
@@ -12,6 +13,7 @@
   become: yes
   vars:
     rke2_version: "{{.RKE2Version}}"
+    rke2_cni: "{{.CNI}}"
     token: "{{"{{"}} hostvars[groups['init'][0]]['rke2_token'] {{"}}"}}"
     server_url: "{{"{{"}} hostvars[groups['init'][0]]['rke2_url'] {{"}}"}}"
 
