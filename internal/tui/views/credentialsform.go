@@ -52,9 +52,9 @@ func NewCredentialsFormModel() CredentialsFormModel {
 	m.inputs[2].CharLimit = 100
 	m.inputs[2].Width = 40
 
-	// Field 3: AWS SSO Profile (optional; replaces the access/secret keys)
+	// Field 3: AWS CLI profile (optional; replaces the access/secret keys)
 	m.inputs[3] = textinput.New()
-	m.inputs[3].Placeholder = "sso profile name"
+	m.inputs[3].Placeholder = "aws cli profile name"
 	m.inputs[3].CharLimit = 50
 	m.inputs[3].Width = 40
 
@@ -189,7 +189,7 @@ func (m CredentialsFormModel) View() string {
 		"Credential Name:",
 		"Access Key:",
 		"Secret Key:",
-		"AWS Profile (SSO):",
+		"AWS Profile:",
 		"Default Region:",
 	}
 

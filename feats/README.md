@@ -19,4 +19,5 @@ the Status line inside.
 | `6-rancher-control-plane-tui.md` | Proposed (vision) — become the live k9s/neovim-class TUI *client* for a running Rancher (watch-backed views, Rancher management, apps/Fleet). Scope locked: create+manage Rancher, create Harvester (create-only), connect to existing Rancher; auth deferred. |
 | `rancher-features-todo.md` | Living prioritized backlog — the build order (Milestone 0→7) we implement one feature at a time. See `../LEARN/` for the API background. |
 | `rancher-tui-transformation.md` | Phase 1 implemented — overall rancher-tui roadmap (rename, dashboard, nvim keymap, registry) + later phases. |
+| `aws-profile-auth.md` | Partially implemented — AWS CLI profile as an alternative to access/secret keys, with a session pre-check before deploy; live verification and the legacy CLI `create` path pending. |
 | `harvester-unit-tests.md` | Harvester unit-test coverage plan (maintained by a separate effort). |

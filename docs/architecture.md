@@ -393,7 +393,7 @@ clusters:
   <name>:
     provider:
       type: aws
-      config: { region, instance_type, subnet_id, security_group_id, ami, access_key, secret_key }  # or profile (SSO) instead of the keys
+      config: { region, instance_type, subnet_id, security_group_id, ami, access_key, secret_key }  # or profile instead of the keys
     kubernetes:
       distribution: rke2  # or k3s
       config: { version }

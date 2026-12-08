@@ -137,8 +137,8 @@ func GetRequiredFields() []core.FormField {
 		},
 		{
 			Name:        "profile",
-			Label:       "AWS Profile (SSO)",
-			Description: "AWS CLI profile backed by SSO; used instead of access/secret keys",
+			Label:       "AWS Profile",
+			Description: "AWS CLI profile; used instead of access/secret keys",
 			Required:    false,
 			Type:        "string",
 		},

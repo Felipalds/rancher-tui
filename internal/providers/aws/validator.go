@@ -21,7 +21,7 @@ func Validate(config map[string]interface{}) error {
 		}
 	}
 
-	// Authenticate with either an SSO profile or an access key pair.
+	// Authenticate with either an AWS CLI profile or an access key pair.
 	profile, _ := config["profile"].(string)
 	accessKey, _ := config["access_key"].(string)
 	secretKey, _ := config["secret_key"].(string)
