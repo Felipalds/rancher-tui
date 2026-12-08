@@ -87,6 +87,8 @@ func TestOrchestrator_ValidateCNI(t *testing.T) {
 		{"flannel", "flannel", false},
 		{"unknown plugin rejected", "weave", true},
 		{"case must match RKE2 key", "Calico", true},
+		{"non-string rejected instead of defaulting to canal", []string{"cilium"}, true},
+		{"number rejected", 5, true},
 	}
 
 	for _, tt := range tests {
@@ -146,8 +148,30 @@ func TestTemplates_GuardDetectsNodesWithoutCNIKey(t *testing.T) {
 		content := readTemplate(t, file)
 		assert.Contains(t, content, "/var/lib/rancher/rke2/server/db", "%s must recognise an initialized server", file)
 		assert.Contains(t, content, "/var/lib/rancher/rke2/agent", "%s must recognise an initialized agent", file)
-		assert.Contains(t, content, "'canal'", "%s must treat a missing cni key as canal", file)
+		assert.Contains(t, content, ":-canal}", "%s must treat a missing cni key as canal", file)
 	}
+}
+
+// A failed first attempt can leave config.yaml with a CNI on a node that never
+// initialized. The guard must only compare CNIs once RKE2 state exists.
+func TestTemplates_CNIGuardChecksInitializedStateFirst(t *testing.T) {
+	for _, file := range []string{"init.yml.tmpl", "join.yml.tmpl"} {
+		content := readTemplate(t, file)
+		stateIdx := strings.Index(content, "/var/lib/rancher/rke2/server/db")
+		cmpIdx := strings.Index(content, "sed -n 's/^cni: *//p'")
+		assert.NotEqual(t, -1, cmpIdx, "%s must read the CNI from config.yaml", file)
+		assert.NotEqual(t, -1, stateIdx, "%s must check for RKE2 state", file)
+		assert.Less(t, stateIdx, cmpIdx, "%s must check RKE2 state before comparing CNIs", file)
+	}
+}
+
+// init rewrote config.yaml as a whole, dropping any other RKE2 setting on a
+// retry with the same CNI. Only the cni line may change.
+func TestTemplates_InitUpdatesOnlyCNILine(t *testing.T) {
+	content := readTemplate(t, "init.yml.tmpl")
+	assert.Contains(t, content, "lineinfile")
+	assert.Contains(t, content, "regexp: '^cni:'")
+	assert.NotContains(t, content, "      cni: {{ rke2_cni }}\n    mode: '0600'")
 }
 
 func TestRKE2Config_FromMap_NodeCount(t *testing.T) {

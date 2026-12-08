@@ -31,7 +31,14 @@ func (o *Orchestrator) Name() core.OrchestratorType {
 func (o *Orchestrator) Validate(config map[string]interface{}) error {
 	// RKE2 version is optional, has a default
 	// Rancher version is optional, has a default
-	cni, _ := config["cni"].(string)
+	raw, present := config["cni"]
+	if !present {
+		return nil
+	}
+	cni, ok := raw.(string)
+	if !ok {
+		return fmt.Errorf("cni must be a string, got %T", raw)
+	}
 	return ValidateCNI(cni)
 }
 
