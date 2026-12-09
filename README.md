@@ -218,6 +218,8 @@ build order, [`LEARN/`](LEARN/) for the Steve/Norman API background, and
 
 - **[docs/architecture.md](docs/architecture.md)** - Technical architecture, package structure, data flows, interfaces
 - **[docs/product.md](docs/product.md)** - Product decisions, feature list, version history, roadmap
+- **[docs/rancher-cli-integration.md](docs/rancher-cli-integration.md)** - How rancher-tui drives `rancher-cli` to manage Rancher live (the `internal/rancher` runner, pinned version, and the `~/.local/share/rancher-tui` layout)
+- **[LEARN/](LEARN/)** - Study notes: `rancher-cli.md`, `os-keychains-and-secret-service.md`, Steve/Norman APIs
 
 ## Testing
 
