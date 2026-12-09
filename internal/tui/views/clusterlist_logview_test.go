@@ -97,7 +97,7 @@ func TestSanitizeLogLine(t *testing.T) {
 		"plain text":                     "plain text",
 		"tab\there":                      "tab    here",
 		"carriage\rreturn":               "carriagereturn",
-		"\x1b[1;31mFAILED\x1b[0m":         "FAILED",
+		"\x1b[1;31mFAILED\x1b[0m":        "FAILED",
 	}
 	for in, want := range cases {
 		assert.Equal(t, want, sanitizeLogLine(in))

@@ -28,6 +28,9 @@ jobs:
       - name: Lint
         run: make lint
 
+      - name: Format
+        run: test -z "$(gofmt -l .)"
+
       - name: golangci-lint (new code only)
         uses: golangci/golangci-lint-action@v7
         with:
