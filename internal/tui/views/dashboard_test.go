@@ -20,6 +20,7 @@ func TestNewDashboardModel_Defaults(t *testing.T) {
 func TestDashboardView_FitsAnyHeight(t *testing.T) {
 	for _, sz := range []struct{ w, h int }{{80, 40}, {80, 24}, {80, 18}, {80, 12}, {120, 50}} {
 		m := NewDashboardModel()
+		m.missingTools = nil
 		m.SetSize(sz.w, sz.h)
 		out := m.View()
 		assert.LessOrEqual(t, lipgloss.Height(out), sz.h,
