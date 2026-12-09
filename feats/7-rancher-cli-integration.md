@@ -106,13 +106,21 @@ localized swap** (see [[rancher-cli-pin-beta2]]).
     deployer's own clusters (from `config.yaml`) **and** connected Ranchers
     (servers) with their downstream clusters (`get clusters` against each). Enter on
     any entry opens the detail screen appropriate to its kind.
-  - **New cluster-detail screen:** pressing **Enter** on a cluster no longer opens
-    the log pager — it opens a **new k9s/neovim-style detail screen** for that
-    cluster. In this feature the screen is the **frame + nvim-style navigation +
-    basic cluster data** (e.g. `inspect cluster -o json`: identity, state, machine
-    pools, node counts). The **live resource tables** inside it are SF-4.
-  - **Rebind the log pager / "terminal":** the action Enter does today (open the
-    streaming log pager) moves to **`<leader>t`** (leader = space), discoverable in
+  - **New cluster-detail screen (targets the Rancher's `local`/main cluster):**
+    pressing **Enter** on a connected Rancher no longer opens the log pager — it
+    opens a **new k9s/neovim-style detail screen** for that Rancher's **local
+    (management) cluster**, not a downstream. In this feature the screen is the
+    **frame + nvim-style navigation + basic data**: `inspect cluster local`
+    (identity, state, nodes) **plus a basic pods list of `cattle-system`**
+    (`get pods --cluster local --namespace cattle-system`). The full browse of
+    every kind + CRUD is **#43**; interactive shell/exec is **#44**; the generic
+    live-table engine is SF-4 (#41).
+  - **Terminal panes (concept):** terminals are on-demand panes (overlay/split),
+    not fixed. `<leader>t` opens the existing deploy/ops log pager (below). Reserve
+    `l` (pod/container logs), `s` (shell/exec — #44), `f` (port-forward) in the
+    which-key tree as "coming soon"; do not implement them here.
+  - **Rebind the log pager:** the action Enter does today (open the streaming
+    deploy/ops log pager) moves to **`<leader>t`** (leader = space), discoverable in
     the which-key tree. Reuse `internal/tui/keymap/`.
 - **Credential/config ownership (decided):** isolated `RANCHER_CLI_CONFIG_DIR`
   owned by rancher-tui + OS keychain. Never write Rancher tokens into the
