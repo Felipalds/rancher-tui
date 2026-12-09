@@ -13,6 +13,7 @@ import (
 // OS Image set to Custom (so AMI resolution needs no catalog).
 func filledAWSForm() CreateFormModel {
 	m := NewCreateFormModel()
+	m.missingTools = nil
 	m.selectOption(fieldOSImage, "Custom")
 	m.syncCustomAMIVisibility()
 	m.fields[fieldClusterName].input.SetValue("c1")
