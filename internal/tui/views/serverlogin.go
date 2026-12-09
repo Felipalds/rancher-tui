@@ -2,6 +2,8 @@ package views
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/Felipalds/rancher-tui/internal/rancher"
@@ -10,7 +12,18 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// serverLoginDoneMsg is the result of an add-Rancher (login) attempt.
+// LoginMode selects how the connect modal authenticates.
+type LoginMode int
+
+const (
+	// LoginModeToken pastes an existing API token (headless, via stdin).
+	LoginModeToken LoginMode = iota
+	// LoginModePassword logs in with username/password over HTTP and mints an
+	// API key (headless; local/LDAP providers). No web UI, no prompt.
+	LoginModePassword
+)
+
+// serverLoginDoneMsg is the result of a connect attempt.
 type serverLoginDoneMsg struct {
 	name string
 	err  error
@@ -20,50 +33,59 @@ const (
 	loginFieldName = iota
 	loginFieldURL
 	loginFieldToken
+	loginFieldUsername
+	loginFieldPassword
 )
 
-// ServerLoginModel is the add-Rancher modal: name, url and a masked token. The
-// token is read into a textinput with EchoPassword, piped to the CLI via stdin
-// (AddServer), and never placed in argv or logged.
+// ServerLoginModel is the connect-a-Rancher modal. Token mode pastes an API key;
+// password mode logs in with username/password and mints a key headlessly. The
+// secret fields are masked, passed via stdin/HTTP body, and never logged.
 type ServerLoginModel struct {
 	width, height int
 	client        *rancher.Client
 	clientErr     error
 	inputs        []textinput.Model
-	focus         int
+	mode          LoginMode
+	focus         int // index into visibleFields()
+	insecure      bool
 	status        string
 	submitting    bool
 }
 
-// NewServerLoginModel builds the modal with its three inputs.
+// NewServerLoginModel builds the modal with all of its inputs.
 func NewServerLoginModel() ServerLoginModel {
-	name := textinput.New()
-	name.Placeholder = "dev"
-	name.Prompt = "name   "
-	name.Focus()
-
-	url := textinput.New()
-	url.Placeholder = "https://rancher.example.com"
-	url.Prompt = "url    "
-
-	token := textinput.New()
-	token.Placeholder = "token-xxxxx:secret"
-	token.Prompt = "token  "
-	token.EchoMode = textinput.EchoPassword
-	token.EchoCharacter = '•'
+	mk := func(prompt, placeholder string, mask bool) textinput.Model {
+		ti := textinput.New()
+		ti.Prompt = prompt
+		ti.Placeholder = placeholder
+		if mask {
+			ti.EchoMode = textinput.EchoPassword
+			ti.EchoCharacter = '•'
+		}
+		return ti
+	}
+	inputs := make([]textinput.Model, 5)
+	inputs[loginFieldName] = mk("name      ", "dev", false)
+	inputs[loginFieldURL] = mk("url       ", "https://rancher.example.com", false)
+	inputs[loginFieldToken] = mk("token     ", "token-xxxxx:secret", true)
+	inputs[loginFieldUsername] = mk("username  ", "admin", false)
+	inputs[loginFieldPassword] = mk("password  ", "••••••", true)
 
 	c, err := rancher.New(rancher.Options{})
-	return ServerLoginModel{
-		width:     80,
-		height:    24,
-		client:    c,
-		clientErr: err,
-		inputs:    []textinput.Model{name, url, token},
-	}
+	m := ServerLoginModel{width: 80, height: 24, client: c, clientErr: err, inputs: inputs}
+	m.refocus()
+	return m
 }
 
-// Reset clears the inputs and status and focuses the first field. Call it before
-// reopening the modal so a token never lingers between sessions.
+// SetMode selects token or password mode and focuses the first visible field.
+func (m *ServerLoginModel) SetMode(mode LoginMode) {
+	m.mode = mode
+	m.focus = 0
+	m.refocus()
+}
+
+// Reset clears the inputs, status and insecure flag so no secret lingers between
+// sessions. It keeps the current mode (set via SetMode).
 func (m *ServerLoginModel) Reset() {
 	for i := range m.inputs {
 		m.inputs[i].Reset()
@@ -72,7 +94,8 @@ func (m *ServerLoginModel) Reset() {
 	m.focus = 0
 	m.status = ""
 	m.submitting = false
-	m.inputs[0].Focus()
+	m.insecure = false
+	m.refocus()
 }
 
 // Init starts the cursor blink.
@@ -84,16 +107,34 @@ func (m *ServerLoginModel) SetSize(width, height int) {
 	m.height = height
 }
 
-// Update handles field navigation and submission.
+// visibleFields returns the input indices shown in the current mode, in order.
+func (m ServerLoginModel) visibleFields() []int {
+	if m.mode == LoginModePassword {
+		return []int{loginFieldName, loginFieldURL, loginFieldUsername, loginFieldPassword}
+	}
+	return []int{loginFieldName, loginFieldURL, loginFieldToken}
+}
+
+func (m *ServerLoginModel) refocus() {
+	vis := m.visibleFields()
+	if m.focus >= len(vis) {
+		m.focus = 0
+	}
+	for _, i := range []int{loginFieldName, loginFieldURL, loginFieldToken, loginFieldUsername, loginFieldPassword} {
+		m.inputs[i].Blur()
+	}
+	m.inputs[vis[m.focus]].Focus()
+}
+
+// Update handles navigation, the insecure toggle and submission.
 func (m ServerLoginModel) Update(msg tea.Msg) (ServerLoginModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case serverLoginDoneMsg:
 		m.submitting = false
 		if msg.err != nil {
-			m.status = "login failed: " + msg.err.Error()
+			m.status = "connect failed: " + msg.err.Error()
 			return m, nil
 		}
-		// Success: make the new Rancher the active one, clear the token, leave.
 		sel, _ := rancher.LoadSelection(rancher.SelectionPath())
 		sel.Server = msg.name
 		_ = sel.Save(rancher.SelectionPath())
@@ -105,40 +146,50 @@ func (m ServerLoginModel) Update(msg tea.Msg) (ServerLoginModel, tea.Cmd) {
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "tab", "down":
-			m.focus = (m.focus + 1) % len(m.inputs)
+			m.focus = (m.focus + 1) % len(m.visibleFields())
 			m.refocus()
 			return m, nil
 		case "shift+tab", "up":
-			m.focus = (m.focus - 1 + len(m.inputs)) % len(m.inputs)
+			n := len(m.visibleFields())
+			m.focus = (m.focus - 1 + n) % n
 			m.refocus()
+			return m, nil
+		case "ctrl+k":
+			m.insecure = !m.insecure
 			return m, nil
 		case "enter":
 			return m.submit()
 		}
 	}
 
+	vis := m.visibleFields()
 	var cmd tea.Cmd
-	m.inputs[m.focus], cmd = m.inputs[m.focus].Update(msg)
+	m.inputs[vis[m.focus]], cmd = m.inputs[vis[m.focus]].Update(msg)
 	return m, cmd
 }
 
-func (m *ServerLoginModel) refocus() {
-	for i := range m.inputs {
-		if i == m.focus {
-			m.inputs[i].Focus()
-		} else {
-			m.inputs[i].Blur()
-		}
-	}
-}
-
-// submit validates the inputs and, if valid, logs in through the CLI (token via
-// stdin). The token value is never logged.
+// submit validates the form and issues the connect command for the current mode.
 func (m ServerLoginModel) submit() (ServerLoginModel, tea.Cmd) {
 	name := strings.TrimSpace(m.inputs[loginFieldName].Value())
 	url := strings.TrimSpace(m.inputs[loginFieldURL].Value())
-	token := m.inputs[loginFieldToken].Value()
 
+	if m.mode == LoginModePassword {
+		username := strings.TrimSpace(m.inputs[loginFieldUsername].Value())
+		password := m.inputs[loginFieldPassword].Value()
+		if err := validatePasswordLogin(name, url, username, password); err != nil {
+			m.status = err.Error()
+			return m, nil
+		}
+		if m.client == nil {
+			m.status = "rancher-cli not available"
+			return m, nil
+		}
+		m.submitting = true
+		m.status = "connecting…"
+		return m, passwordConnectCmd(m.client, name, url, username, password, m.insecure)
+	}
+
+	token := m.inputs[loginFieldToken].Value()
 	if err := validateLogin(name, url, token); err != nil {
 		m.status = err.Error()
 		return m, nil
@@ -149,33 +200,68 @@ func (m ServerLoginModel) submit() (ServerLoginModel, tea.Cmd) {
 	}
 	m.submitting = true
 	m.status = "connecting…"
-	client := m.client
-	return m, func() tea.Msg {
-		err := client.AddServer(context.Background(), name, url, strings.NewReader(token))
+	return m, tokenConnectCmd(m.client, name, url, token, m.insecure)
+}
+
+func tokenConnectCmd(client *rancher.Client, name, url, token string, insecure bool) tea.Cmd {
+	return func() tea.Msg {
+		if client == nil {
+			return serverLoginDoneMsg{err: errors.New("rancher-cli not available")}
+		}
+		err := client.AddServer(context.Background(), name, url, strings.NewReader(token), rancher.AddOptions{NoVerify: insecure})
 		return serverLoginDoneMsg{name: name, err: err}
 	}
 }
 
-// View renders the modal.
+func passwordConnectCmd(client *rancher.Client, name, url, username, password string, insecure bool) tea.Cmd {
+	return func() tea.Msg {
+		if client == nil {
+			return serverLoginDoneMsg{err: errors.New("rancher-cli not available")}
+		}
+		key, err := rancher.HeadlessToken(context.Background(), rancher.ConnectOptions{
+			URL:      url,
+			Username: username,
+			Password: password,
+			Insecure: insecure,
+		})
+		if err != nil {
+			return serverLoginDoneMsg{err: err}
+		}
+		err = client.AddServer(context.Background(), name, url, strings.NewReader(key), rancher.AddOptions{NoVerify: insecure})
+		return serverLoginDoneMsg{name: name, err: err}
+	}
+}
+
+// View renders the modal for the current mode.
 func (m ServerLoginModel) View() string {
-	title := lipgloss.NewStyle().Foreground(lipgloss.Color("33")).Bold(true).Render("Connect a Rancher")
+	modeName := "API token"
+	if m.mode == LoginModePassword {
+		modeName = "Username / password"
+	}
+	title := lipgloss.NewStyle().Foreground(lipgloss.Color("33")).Bold(true).
+		Render("Connect a Rancher — " + modeName)
 
 	var fields []string
-	for i := range m.inputs {
+	for _, i := range m.visibleFields() {
 		fields = append(fields, m.inputs[i].View())
 	}
 	form := lipgloss.JoinVertical(lipgloss.Left, fields...)
 
+	insecure := "verify TLS"
+	if m.insecure {
+		insecure = lipgloss.NewStyle().Foreground(lipgloss.Color("203")).Render("INSECURE (TLS verification off)")
+	}
+
 	var b []string
-	b = append(b, title, "", form)
+	b = append(b, title, "", form, "", fmt.Sprintf("TLS: %s   (ctrl+k toggles)", insecure))
 	if m.status != "" {
 		color := lipgloss.Color("244")
-		if strings.HasPrefix(m.status, "login failed") || (m.status != "connecting…" && !m.submitting) {
+		if strings.HasPrefix(m.status, "connect failed") || (!m.submitting && m.status != "connecting…") {
 			color = lipgloss.Color("203")
 		}
 		b = append(b, "", lipgloss.NewStyle().Foreground(color).Render(m.status))
 	}
-	b = append(b, "", lipgloss.NewStyle().Faint(true).Render("tab/↑↓ move · enter submit · esc cancel — token is hidden, piped via stdin, never stored by rancher-tui"))
+	b = append(b, "", lipgloss.NewStyle().Faint(true).Render("tab/↑↓ move · enter connect · esc cancel — secrets are hidden, sent via stdin/HTTP, never stored by rancher-tui"))
 
 	box := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).

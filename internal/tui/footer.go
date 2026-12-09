@@ -413,7 +413,7 @@ var (
 		Up:      key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
 		Down:    key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
 		Enter:   key.NewBinding(key.WithKeys("enter", "s"), key.WithHelp("enter/s", "switch")),
-		New:     key.NewBinding(key.WithKeys("a", "n"), key.WithHelp("a", "connect Rancher")),
+		New:     key.NewBinding(key.WithKeys("a", "n", "p"), key.WithHelp("a/p", "connect (token/user)")),
 		Delete:  key.NewBinding(key.WithKeys("d", "x"), key.WithHelp("d/x", "remove")),
 		Refresh: key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh")),
 		Back:    key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),

@@ -24,9 +24,8 @@ func wrapPrev(i, n int) int {
 	return (i - 1 + n) % n
 }
 
-// validateLogin checks the add-Rancher form inputs before any CLI call. The token
-// value itself is only checked for presence here; it is never logged or inspected.
-func validateLogin(name, url, token string) error {
+// validateServerTarget checks the fields common to every connect method.
+func validateServerTarget(name, url string) error {
 	if strings.TrimSpace(name) == "" {
 		return fmt.Errorf("name is required")
 	}
@@ -36,8 +35,31 @@ func validateLogin(name, url, token string) error {
 	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
 		return fmt.Errorf("url must start with http:// or https://")
 	}
+	return nil
+}
+
+// validateLogin checks the token-based add-Rancher form. The token value itself
+// is only checked for presence here; it is never logged or inspected.
+func validateLogin(name, url, token string) error {
+	if err := validateServerTarget(name, url); err != nil {
+		return err
+	}
 	if strings.TrimSpace(token) == "" {
 		return fmt.Errorf("token is required")
+	}
+	return nil
+}
+
+// validatePasswordLogin checks the username/password (headless) add-Rancher form.
+func validatePasswordLogin(name, url, username, password string) error {
+	if err := validateServerTarget(name, url); err != nil {
+		return err
+	}
+	if strings.TrimSpace(username) == "" {
+		return fmt.Errorf("username is required")
+	}
+	if strings.TrimSpace(password) == "" {
+		return fmt.Errorf("password is required")
 	}
 	return nil
 }

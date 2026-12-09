@@ -109,7 +109,9 @@ func (m ServersListModel) Update(msg tea.Msg) (ServersListModel, tea.Cmd) {
 		case "k", "up":
 			m.cursor = wrapPrev(m.cursor, len(m.rows))
 		case "a", "n":
-			return m, func() tea.Msg { return StateChangeMsg{NewState: StateServerLogin} }
+			return m, openLoginCmd(LoginModeToken)
+		case "p":
+			return m, openLoginCmd(LoginModePassword)
 		case "r":
 			return m, m.loadCmd()
 		case "enter", "s":
@@ -119,6 +121,11 @@ func (m ServersListModel) Update(msg tea.Msg) (ServersListModel, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// openLoginCmd navigates to the connect modal in the given mode.
+func openLoginCmd(mode LoginMode) tea.Cmd {
+	return func() tea.Msg { return StateChangeMsg{NewState: StateServerLogin, Data: mode} }
 }
 
 func (m ServersListModel) currentRow() (UnifiedRow, bool) {
@@ -212,7 +219,7 @@ func (m ServersListModel) View() string {
 	if m.status != "" {
 		b = append(b, "", lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Render(m.status))
 	}
-	b = append(b, "", lipgloss.NewStyle().Faint(true).Render("a add · enter/s switch · d remove · r refresh · esc back"))
+	b = append(b, "", lipgloss.NewStyle().Faint(true).Render("a token · p user/pass · enter/s switch · d remove · r refresh · esc back"))
 
 	return lipgloss.NewStyle().Width(m.width).Height(m.height).Render(lipgloss.JoinVertical(lipgloss.Left, b...))
 }

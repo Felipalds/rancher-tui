@@ -300,7 +300,12 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case views.StateServersList:
 			return m, m.serversList.Init()
 		case views.StateServerLogin:
+			mode := views.LoginModeToken
+			if md, ok := msg.Data.(views.LoginMode); ok {
+				mode = md
+			}
 			m.serverLogin.Reset()
+			m.serverLogin.SetMode(mode)
 			return m, m.serverLogin.Init()
 		}
 		return m, nil

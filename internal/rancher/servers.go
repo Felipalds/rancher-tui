@@ -28,15 +28,27 @@ func (c *Client) ListServers(ctx context.Context) ([]Server, error) {
 	return servers, nil
 }
 
+// AddOptions tunes TLS handling for AddServer. CACert is a CA PEM or a path to
+// one; NoVerify stores the token without the authenticated round-trip (used for
+// self-signed test servers where no CA is supplied).
+type AddOptions struct {
+	CACert   string
+	NoVerify bool
+}
+
 // AddServer adds and logs into a Rancher server. The token is read from token
 // and piped to `--token-stdin`; it never appears in argv and is never stored by
 // rancher-tui (rancher-cli writes it to the credential store). Logging in
 // changes the CLI's current server, so the cached selection is invalidated.
-func (c *Client) AddServer(ctx context.Context, name, url string, token io.Reader) error {
-	_, err := c.Run(ctx, CommandSpec{
-		Args:  []string{"auth", "login", name, "--url", url, "--token-stdin"},
-		Stdin: token,
-	})
+func (c *Client) AddServer(ctx context.Context, name, url string, token io.Reader, opts AddOptions) error {
+	args := []string{"auth", "login", name, "--url", url, "--token-stdin"}
+	if opts.CACert != "" {
+		args = append(args, "--cacert", opts.CACert)
+	}
+	if opts.NoVerify {
+		args = append(args, "--no-verify")
+	}
+	_, err := c.Run(ctx, CommandSpec{Args: args, Stdin: token})
 	if err != nil {
 		return err
 	}

@@ -41,6 +41,14 @@ func TestValidateLogin(t *testing.T) {
 	}
 }
 
+func TestValidatePasswordLogin(t *testing.T) {
+	assert.NoError(t, validatePasswordLogin("dev", "https://r.ex", "admin", "pw"))
+	assert.Error(t, validatePasswordLogin("", "https://r.ex", "admin", "pw"))
+	assert.Error(t, validatePasswordLogin("dev", "r.ex", "admin", "pw"))
+	assert.Error(t, validatePasswordLogin("dev", "https://r.ex", "", "pw"))
+	assert.Error(t, validatePasswordLogin("dev", "https://r.ex", "admin", ""))
+}
+
 func TestBuildUnifiedRows(t *testing.T) {
 	deployer := []string{"aws-prod", "aws-dev"}
 	servers := []rancher.Server{

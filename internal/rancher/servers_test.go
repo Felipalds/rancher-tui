@@ -40,7 +40,7 @@ func TestListServersEmpty(t *testing.T) {
 func TestAddServerLogsInViaStdinWithoutTokenInArgs(t *testing.T) {
 	c, f := newTestClient(t, okResp(`{"apiVersion":"cli.rancher.io/v1","kind":"LoginResult","data":{}}`))
 	const token = "token-abc12:supersecret"
-	err := c.AddServer(context.Background(), "dev", "https://rancher-dev.example.com", strings.NewReader(token))
+	err := c.AddServer(context.Background(), "dev", "https://rancher-dev.example.com", strings.NewReader(token), AddOptions{})
 	require.NoError(t, err)
 
 	call := f.lastMain()
@@ -49,6 +49,16 @@ func TestAddServerLogsInViaStdinWithoutTokenInArgs(t *testing.T) {
 	for _, a := range call.args {
 		assert.NotContains(t, a, "supersecret", "token must never appear in argv")
 	}
+}
+
+func TestAddServerPassesTLSOptions(t *testing.T) {
+	c, f := newTestClient(t, okResp(`{"apiVersion":"cli.rancher.io/v1","kind":"LoginResult","data":{}}`))
+	err := c.AddServer(context.Background(), "dev", "https://r.example.com", strings.NewReader("t:s"),
+		AddOptions{CACert: "/tmp/ca.pem", NoVerify: true})
+	require.NoError(t, err)
+	args := f.lastMain().args
+	assert.True(t, hasFlagValue(args, "--cacert", "/tmp/ca.pem"))
+	assert.True(t, contains(args, "--no-verify"))
 }
 
 func TestDeleteServer(t *testing.T) {
