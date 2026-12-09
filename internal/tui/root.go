@@ -36,6 +36,7 @@ type RootModel struct {
 	savedClusters   views.SavedClustersListModel
 	serversList     views.ServersListModel
 	serverLogin     views.ServerLoginModel
+	clusterDetail   views.ClusterDetailModel
 	ready           bool
 
 	// Explorer tree + pane focus (nvim-style).
@@ -69,6 +70,7 @@ func NewRootModel() RootModel {
 		savedClusters:   views.NewSavedClustersListModel(),
 		serversList:     views.NewServersListModel(),
 		serverLogin:     views.NewServerLoginModel(),
+		clusterDetail:   views.NewClusterDetailModel(),
 		clusterTree:     views.NewClusterTreeModel(),
 		focusPane:       paneContent,
 		ready:           false,
@@ -155,6 +157,13 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if key == "e" {
 				cmd = m.toggleTree()
 				return m, cmd
+			}
+			if key == "t" {
+				// <leader>t opens the deploy log pager for the selected cluster.
+				if m.state == views.StateClusterList {
+					m.clusterList.OpenLogsAtCursor()
+				}
+				return m, nil
 			}
 			if key == "esc" {
 				return m, nil
@@ -307,6 +316,11 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.serverLogin.Reset()
 			m.serverLogin.SetMode(mode)
 			return m, m.serverLogin.Init()
+		case views.StateClusterDetails:
+			if server, ok := msg.Data.(string); ok {
+				m.clusterDetail.SetServer(server)
+			}
+			return m, m.clusterDetail.Init()
 		}
 		return m, nil
 
@@ -403,6 +417,8 @@ func (m RootModel) routeUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.serversList, cmd = m.serversList.Update(msg)
 	case views.StateServerLogin:
 		m.serverLogin, cmd = m.serverLogin.Update(msg)
+	case views.StateClusterDetails:
+		m.clusterDetail, cmd = m.clusterDetail.Update(msg)
 	}
 
 	return m, cmd
@@ -560,6 +576,9 @@ func (m RootModel) contentForState(width, height int) string {
 	case views.StateServerLogin:
 		m.serverLogin.SetSize(width, height)
 		return m.serverLogin.View()
+	case views.StateClusterDetails:
+		m.clusterDetail.SetSize(width, height)
+		return m.clusterDetail.View()
 	default:
 		return fmt.Sprintf("State: %s (not implemented)", m.state)
 	}

@@ -64,13 +64,13 @@ func TestServersSwitchOnlyWorksOnRancherRow(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir()) // isolate the persisted selection
 
 	m := loadedServersModel(t)
-	// cursor 0 is the deployer cluster → switch is a no-op.
-	m, _ = m.Update(key("enter"))
+	// cursor 0 is the deployer cluster → switch ('s') is a no-op.
+	m, _ = m.Update(key("s"))
 	assert.Empty(t, m.selection.Server)
 
 	// move to the first Rancher row and switch.
 	m, _ = m.Update(key("j")) // -> row 1 (dev)
-	m, _ = m.Update(key("enter"))
+	m, _ = m.Update(key("s"))
 	assert.Equal(t, "dev", m.selection.Server)
 
 	// the switched Rancher is marked current in its row detail.
@@ -80,4 +80,23 @@ func TestServersSwitchOnlyWorksOnRancherRow(t *testing.T) {
 	sel, err := rancher.LoadSelection(rancher.SelectionPath())
 	require.NoError(t, err)
 	assert.Equal(t, "dev", sel.Server)
+}
+
+func TestServersEnterOpensClusterDetailForRancher(t *testing.T) {
+	m := loadedServersModel(t)
+	// deployer row (cursor 0): enter does not open the detail.
+	_, cmd := m.Update(key("enter"))
+	if cmd != nil {
+		if sc, ok := cmd().(StateChangeMsg); ok {
+			assert.NotEqual(t, StateClusterDetails, sc.NewState)
+		}
+	}
+	// Rancher row: enter opens the detail with the server name.
+	m, _ = m.Update(key("j"))
+	_, cmd = m.Update(key("enter"))
+	require.NotNil(t, cmd)
+	sc, ok := cmd().(StateChangeMsg)
+	require.True(t, ok)
+	assert.Equal(t, StateClusterDetails, sc.NewState)
+	assert.Equal(t, "dev", sc.Data)
 }

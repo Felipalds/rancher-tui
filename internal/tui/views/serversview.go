@@ -114,7 +114,9 @@ func (m ServersListModel) Update(msg tea.Msg) (ServersListModel, tea.Cmd) {
 			return m, openLoginCmd(LoginModePassword)
 		case "r":
 			return m, m.loadCmd()
-		case "enter", "s":
+		case "enter":
+			return m.openClusterDetail()
+		case "s":
 			return m.switchSelected()
 		case "d", "x":
 			return m.deleteSelected()
@@ -133,6 +135,21 @@ func (m ServersListModel) currentRow() (UnifiedRow, bool) {
 		return UnifiedRow{}, false
 	}
 	return m.rows[m.cursor], true
+}
+
+// openClusterDetail opens the cluster-detail screen for the highlighted Rancher's
+// local cluster. Deployer clusters are managed in the Clusters screen.
+func (m ServersListModel) openClusterDetail() (ServersListModel, tea.Cmd) {
+	r, ok := m.currentRow()
+	if !ok {
+		return m, nil
+	}
+	if r.Section != sectionRanchers {
+		m.status = "deployer clusters are managed in the Clusters screen"
+		return m, nil
+	}
+	server := r.Name
+	return m, func() tea.Msg { return StateChangeMsg{NewState: StateClusterDetails, Data: server} }
 }
 
 // switchSelected makes the highlighted Rancher the active one and persists it.
@@ -219,7 +236,7 @@ func (m ServersListModel) View() string {
 	if m.status != "" {
 		b = append(b, "", lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Render(m.status))
 	}
-	b = append(b, "", lipgloss.NewStyle().Faint(true).Render("a token · p user/pass · enter/s switch · d remove · r refresh · esc back"))
+	b = append(b, "", lipgloss.NewStyle().Faint(true).Render("a token · p user/pass · enter open · s switch · d remove · r refresh · esc back"))
 
 	return lipgloss.NewStyle().Width(m.width).Height(m.height).Render(lipgloss.JoinVertical(lipgloss.Left, b...))
 }
