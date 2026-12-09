@@ -97,7 +97,17 @@ own `~/.config/rancher`**, under its data directory
 | `~/.local/share/rancher-tui/rancher-cli/` | `RANCHER_CLI_CONFIG_DIR` — rancher-cli's `config.yaml` (server entries; **no tokens**) and its state |
 
 Resolved by `rancher.DataDir()`, `rancher.DefaultBinary()`,
-`rancher.DefaultConfigDir()`. **Credentials (API tokens) are never written here**:
+`rancher.DefaultConfigDir()`.
+
+**Binary resolution** (precedence): an explicit `Options.Binary` → the
+`RANCHER_TUI_RANCHER_BIN` env var → `DefaultBinary()` when it exists → a `rancher`
+found on `PATH` (dev convenience — may be the classic CLI, so prefer the first
+three) → otherwise `DefaultBinary()` so the error names the expected install path.
+For local development you can therefore point the TUI at your installed CLI with
+`RANCHER_TUI_RANCHER_BIN=$(command -v rancher)`; the packaged install (#42) puts
+the pinned binary at `DefaultBinary()`.
+
+**Credentials (API tokens) are never written here**:
 rancher-cli stores them in the OS keychain (or a `0600` file where no keychain is
 available — see `../LEARN/os-keychains-and-secret-service.md`). rancher-tui never
 writes a Rancher token to disk itself.

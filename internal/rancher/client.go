@@ -4,12 +4,39 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 
 	"go.uber.org/zap"
 )
+
+// BinaryEnv overrides which rancher-cli binary the runner uses.
+const BinaryEnv = "RANCHER_TUI_RANCHER_BIN"
+
+// resolveBinary picks the rancher-cli binary, in precedence order:
+//  1. an explicit path (Options.Binary),
+//  2. the RANCHER_TUI_RANCHER_BIN env var,
+//  3. the rancher-tui-owned DefaultBinary() when it exists,
+//  4. a `rancher` found on PATH (dev convenience; may be the classic CLI),
+//  5. otherwise DefaultBinary(), so errors name the expected install path.
+func resolveBinary(explicit string) string {
+	if explicit != "" {
+		return explicit
+	}
+	if env := os.Getenv(BinaryEnv); env != "" {
+		return env
+	}
+	def := DefaultBinary()
+	if fi, err := os.Stat(def); err == nil && !fi.IsDir() {
+		return def
+	}
+	if p, err := exec.LookPath("rancher"); err == nil {
+		return p
+	}
+	return def
+}
 
 // Options configures a Client. The zero value is usable: Binary and ConfigDir
 // default to the rancher-tui-owned locations, and Logger defaults to a no-op.
@@ -46,10 +73,7 @@ type Client struct {
 // if the binary cannot be found/run; it only warns on a version that differs
 // from the pinned RancherCLIVersion (the real gate is the envelope apiVersion).
 func New(opts Options) (*Client, error) {
-	bin := opts.Binary
-	if bin == "" {
-		bin = DefaultBinary()
-	}
+	bin := resolveBinary(opts.Binary)
 	configDir := opts.ConfigDir
 	if configDir == "" {
 		configDir = DefaultConfigDir()
