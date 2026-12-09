@@ -34,6 +34,8 @@ type RootModel struct {
 	amisForm        views.AMIsFormModel
 	upgradeForm     views.UpgradeFormModel
 	savedClusters   views.SavedClustersListModel
+	serversList     views.ServersListModel
+	serverLogin     views.ServerLoginModel
 	ready           bool
 
 	// Explorer tree + pane focus (nvim-style).
@@ -65,6 +67,8 @@ func NewRootModel() RootModel {
 		amisForm:        views.NewAMIsFormModel(),
 		upgradeForm:     views.NewUpgradeFormModel(),
 		savedClusters:   views.NewSavedClustersListModel(),
+		serversList:     views.NewServersListModel(),
+		serverLogin:     views.NewServerLoginModel(),
 		clusterTree:     views.NewClusterTreeModel(),
 		focusPane:       paneContent,
 		ready:           false,
@@ -293,6 +297,11 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case views.StateSavedClustersList:
 			return m, m.savedClusters.Init()
+		case views.StateServersList:
+			return m, m.serversList.Init()
+		case views.StateServerLogin:
+			m.serverLogin.Reset()
+			return m, m.serverLogin.Init()
 		}
 		return m, nil
 
@@ -331,7 +340,8 @@ func (m RootModel) routeUpdateModel(msg tea.Msg) (RootModel, tea.Cmd) {
 func (m RootModel) canUseLeader() bool {
 	switch m.state {
 	case views.StateCreateForm, views.StateCredentialsForm, views.StateProfilesForm,
-		views.StateAMIsForm, views.StateUpgradeForm, views.StateDeleteConfirm:
+		views.StateAMIsForm, views.StateUpgradeForm, views.StateDeleteConfirm,
+		views.StateServerLogin:
 		return false
 	default:
 		return true
@@ -384,6 +394,10 @@ func (m RootModel) routeUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.upgradeForm, cmd = m.upgradeForm.Update(msg)
 	case views.StateSavedClustersList:
 		m.savedClusters, cmd = m.savedClusters.Update(msg)
+	case views.StateServersList:
+		m.serversList, cmd = m.serversList.Update(msg)
+	case views.StateServerLogin:
+		m.serverLogin, cmd = m.serverLogin.Update(msg)
 	}
 
 	return m, cmd
@@ -535,6 +549,12 @@ func (m RootModel) contentForState(width, height int) string {
 	case views.StateSavedClustersList:
 		m.savedClusters.SetSize(width, height)
 		return m.savedClusters.View()
+	case views.StateServersList:
+		m.serversList.SetSize(width, height)
+		return m.serversList.View()
+	case views.StateServerLogin:
+		m.serverLogin.SetSize(width, height)
+		return m.serverLogin.View()
 	default:
 		return fmt.Sprintf("State: %s (not implemented)", m.state)
 	}

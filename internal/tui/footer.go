@@ -408,6 +408,29 @@ func (f *FooterModel) SetHeight(height int) {
 	f.height = height
 }
 
+var (
+	serversListKeys = keyMap{
+		Up:      key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
+		Down:    key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
+		Enter:   key.NewBinding(key.WithKeys("enter", "s"), key.WithHelp("enter/s", "switch")),
+		New:     key.NewBinding(key.WithKeys("a", "n"), key.WithHelp("a", "connect Rancher")),
+		Delete:  key.NewBinding(key.WithKeys("d", "x"), key.WithHelp("d/x", "remove")),
+		Refresh: key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh")),
+		Back:    key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),
+		Help:    key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
+		Quit:    key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),
+	}
+
+	serverLoginKeys = keyMap{
+		Up:    key.NewBinding(key.WithKeys("up", "shift+tab"), key.WithHelp("↑/shift+tab", "prev")),
+		Down:  key.NewBinding(key.WithKeys("down", "tab"), key.WithHelp("↓/tab", "next")),
+		Enter: key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "connect")),
+		Back:  key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
+		Help:  key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
+		Quit:  key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),
+	}
+)
+
 // ViewForState renders the footer with all keybindings for the current state.
 func (f FooterModel) ViewForState(state views.AppState) string {
 	return f.ViewForStateWithError(state, "")
@@ -450,6 +473,10 @@ func (f FooterModel) ViewForStateWithError(state views.AppState, errMsg string) 
 		km = upgradeFormKeys
 	case views.StateSavedClustersList:
 		km = savedClustersListKeys
+	case views.StateServersList:
+		km = serversListKeys
+	case views.StateServerLogin:
+		km = serverLoginKeys
 	default:
 		km = clusterListKeys
 	}

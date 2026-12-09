@@ -19,6 +19,8 @@ const (
 	StateQuitting
 	StateDashboard
 	StateSavedClustersList
+	StateServersList
+	StateServerLogin
 )
 
 // String returns the string representation of the state
@@ -50,6 +52,10 @@ func (s AppState) String() string {
 		return "Upgrade Rancher"
 	case StateSavedClustersList:
 		return "Saved Clusters"
+	case StateServersList:
+		return "Ranchers"
+	case StateServerLogin:
+		return "Connect Rancher"
 	case StateHelp:
 		return "Help"
 	case StateQuitting:
