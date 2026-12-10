@@ -85,7 +85,7 @@ func (r *ModularRunner) RunWithBuildDir(ctx context.Context, buildDir string) er
 	providerConfig := r.mergeProviderConfig()
 
 	// Preflight: validate provider prerequisites/config before doing any work,
-	// so missing tooling (e.g. libvirt) fails fast with a clear message.
+	// so missing tooling (e.g. tofu) fails fast with a clear message.
 	if err := r.Provider.Validate(providerConfig); err != nil {
 		return fmt.Errorf("provider validation failed: %w", err)
 	}
@@ -97,8 +97,8 @@ func (r *ModularRunner) RunWithBuildDir(ctx context.Context, buildDir string) er
 		return fmt.Errorf("failed to generate infrastructure: %w", err)
 	}
 
-	// Custom apply path: providers that do not fit the OpenTofu pipeline (e.g.
-	// Vagrant/Harvester's two-phase PXE boot) implement ProviderWithCustomApply.
+	// Custom apply path: providers that do not fit the OpenTofu pipeline (e.g. a
+	// two-phase boot) implement ProviderWithCustomApply.
 	// We still let the orchestrator render its playbook + inventory first, then
 	// hand the apply phase to the provider and skip the standard steps 2-8.
 	if cap, ok := r.Provider.(core.ProviderWithCustomApply); ok {
@@ -173,7 +173,7 @@ func (r *ModularRunner) RunWithBuildDir(ctx context.Context, buildDir string) er
 }
 
 // runCustomApply drives the deployment for providers that implement
-// ProviderWithCustomApply (e.g. Vagrant/Harvester). The orchestrator still owns
+// ProviderWithCustomApply. The orchestrator still owns
 // the playbook + inventory generation; the provider owns the actual apply.
 func (r *ModularRunner) runCustomApply(ctx context.Context, provider core.ProviderWithCustomApply, providerConfig map[string]interface{}, buildDir string) error {
 	orchestratorConfig := r.mergeOrchestratorConfig()
@@ -203,7 +203,7 @@ func (r *ModularRunner) runCustomApply(ctx context.Context, provider core.Provid
 		return fmt.Errorf("failed to generate inventory: %w", err)
 	}
 
-	// Hand the apply phase to the provider (two-phase libvirt boot + PXE install).
+	// Hand the apply phase to the provider (e.g. a two-phase boot).
 	fmt.Printf("Applying %s infrastructure (this may take a while)...\n", r.Provider.Name())
 	outputs, err := provider.CustomApply(ctx, providerConfig, buildDir, os.Stdout)
 	if err != nil {

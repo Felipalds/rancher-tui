@@ -2,10 +2,10 @@
 
 ## Project Overview
 
-TUI for creating and managing the Rancher product family (Rancher, Harvester, Longhorn,
-observability, RKE2, K3s) across cloud and local environments. Today it deploys RKE2/K3s
-clusters with Rancher on AWS EC2; Harvester (cloud + local via Vagrant/libvirt) and other
-products are being added incrementally — see `feats/rancher-tui-transformation.md`.
+TUI for creating and managing the Rancher product family (Rancher, Longhorn,
+observability, RKE2, K3s) across cloud environments. Today it deploys RKE2/K3s
+clusters with Rancher on AWS EC2; other products are being added incrementally — see
+`feats/rancher-tui-transformation.md`.
 Tech stack: Go 1.24, Bubbletea TUI, OpenTofu IaC, Ansible config management, AWS provider.
 
 ### Direction (where this is going)
@@ -13,8 +13,8 @@ Tech stack: Go 1.24, Bubbletea TUI, OpenTofu IaC, Ansible config management, AWS
 The project is pivoting from a one-shot *deployer* into **the live TUI client for Rancher**
 (k9s/neovim-class): connect to a running Rancher and see/control what it manages, with the
 deployer demoted to the day-0 bootstrap path. **Rancher is the backend.** Locked scope for now:
-**create + manage Rancher**, **connect to an existing Rancher** and manage it, and **create
-Harvester** (create-only, no management). Auth/session/multi-server is **deferred**.
+**create + manage Rancher**, **connect to an existing Rancher** and manage it. Auth/session/
+multi-server is **deferred**.
 
 - Vision & architecture: `feats/6-rancher-control-plane-tui.md`
 - Prioritized build order (implement one feature at a time): `feats/rancher-features-todo.md`
@@ -65,9 +65,7 @@ make clean          # remove binary + coverage files
 | `internal/generator/` | Go `text/template` renderer for Terraform + Ansible |
 | `internal/orchestrators/rke2/` | RKE2 orchestrator: playbook + inventory generation |
 | `internal/orchestrators/k3s/` | K3s orchestrator: playbook + inventory generation |
-| `internal/orchestrators/harvester/` | Harvester orchestrator (scaffold: config/validation, generation not implemented) |
 | `internal/providers/aws/` | AWS provider: Terraform generation, EC2 outputs |
-| `internal/providers/vagrant/` | Vagrant/libvirt local provider (scaffold: config/validation, generation not implemented) |
 | `internal/tui/` | Bubbletea state machine, layout, header/footer |
 | `internal/tui/keymap/` | nvim-style key-sequence resolution engine (pure logic, no bubbletea dep) + which-key |
 | `internal/tui/views/` | TUI views: dashboard, cluster list, forms, modals |

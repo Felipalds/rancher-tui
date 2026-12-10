@@ -34,12 +34,9 @@ Design north stars:
 | **Create Rancher** (bootstrap a new one) | ✅ yes |
 | **Manage Rancher** (live) | ✅ yes |
 | **Connect to an existing Rancher** and manage it | ✅ yes |
-| **Create Harvester** clusters | ✅ yes — **create only** |
-| **Manage Harvester** | ❌ not now |
 | **Auth / session / multi-server** | ⏸️ **deferred** — early milestones use a single Rancher + pasted token / kubeconfig from env/config |
 
-First usable goal: a TUI that **creates a simple Rancher, manages it with live views, and
-creates a simple Harvester cluster.**
+First usable goal: a TUI that **creates a simple Rancher and manages it with live views.**
 
 **Companion docs:** prioritized build order in `feats/rancher-features-todo.md`; the APIs this
 rests on in `../LEARN/steve-api.md` (Steve `/v1` — live views) and `../LEARN/norman-api.md`

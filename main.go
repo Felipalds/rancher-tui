@@ -10,24 +10,20 @@ import (
 	"github.com/Felipalds/rancher-tui/internal/core"
 	"github.com/Felipalds/rancher-tui/internal/model"
 	dockerorch "github.com/Felipalds/rancher-tui/internal/orchestrators/docker"
-	"github.com/Felipalds/rancher-tui/internal/orchestrators/harvester"
 	"github.com/Felipalds/rancher-tui/internal/orchestrators/k3s"
 	"github.com/Felipalds/rancher-tui/internal/orchestrators/rke2"
 	"github.com/Felipalds/rancher-tui/internal/providers/aws"
-	"github.com/Felipalds/rancher-tui/internal/providers/libvirt"
 	"github.com/spf13/cobra"
 )
 
 func init() {
 	// Register providers
 	core.GlobalRegistry.RegisterProvider(aws.NewProvider())
-	core.GlobalRegistry.RegisterProvider(libvirt.NewProvider())
 
 	// Register orchestrators
 	core.GlobalRegistry.RegisterOrchestrator(rke2.NewOrchestrator())
 	core.GlobalRegistry.RegisterOrchestrator(k3s.NewOrchestrator())
 	core.GlobalRegistry.RegisterOrchestrator(dockerorch.NewOrchestrator())
-	core.GlobalRegistry.RegisterOrchestrator(harvester.NewOrchestrator())
 }
 
 func main() {
@@ -38,7 +34,7 @@ func main() {
 	var rootCmd = &cobra.Command{
 		Use:   "rancher-tui",
 		Short: "A TUI for creating and managing the Rancher product family",
-		Long:  "rancher-tui is a terminal UI for creating and managing Rancher, Harvester, Longhorn, RKE2, K3s and related products across cloud and local environments",
+		Long:  "rancher-tui is a terminal UI for creating and managing Rancher, Longhorn, RKE2, K3s and related products across cloud environments",
 		Run: func(c *cobra.Command, args []string) {
 			// Launch the fullscreen TUI application
 			cmd.LaunchTUI()
