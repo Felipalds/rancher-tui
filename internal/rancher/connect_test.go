@@ -90,6 +90,35 @@ func TestHeadlessTokenTLSInsecure(t *testing.T) {
 	assert.Equal(t, "token-key:apisecret", key)
 }
 
+func TestFetchCACert(t *testing.T) {
+	const pem = "-----BEGIN CERTIFICATE-----\nMIIFakeCertForTest\n-----END CERTIFICATE-----"
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/cacerts" {
+			_, _ = w.Write([]byte(pem))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+
+	// self-signed -> fails without insecure
+	_, err := FetchCACert(context.Background(), srv.URL, false)
+	require.Error(t, err)
+
+	got, err := FetchCACert(context.Background(), srv.URL, true)
+	require.NoError(t, err)
+	assert.Contains(t, got, "BEGIN CERTIFICATE")
+}
+
+func TestFetchCACertNoneServed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("not a cert"))
+	}))
+	t.Cleanup(srv.Close)
+	_, err := FetchCACert(context.Background(), srv.URL, false)
+	require.Error(t, err)
+}
+
 func newFakeRancherTLS(t *testing.T) (*fakeRancher, *httptest.Server) {
 	t.Helper()
 	fr := &fakeRancher{}

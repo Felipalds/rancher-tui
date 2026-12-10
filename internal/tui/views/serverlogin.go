@@ -37,6 +37,10 @@ const (
 	loginFieldPassword
 )
 
+// toggleInsecureField is a pseudo-field (not a textinput) that the form shows as
+// a focusable "insecure TLS" toggle, so it does not depend on ctrl+k.
+const toggleInsecureField = -1
+
 // ServerLoginModel is the connect-a-Rancher modal. Token mode pastes an API key;
 // password mode logs in with username/password and mints a key headlessly. The
 // secret fields are masked, passed via stdin/HTTP body, and never logged.
@@ -110,9 +114,9 @@ func (m *ServerLoginModel) SetSize(width, height int) {
 // visibleFields returns the input indices shown in the current mode, in order.
 func (m ServerLoginModel) visibleFields() []int {
 	if m.mode == LoginModePassword {
-		return []int{loginFieldName, loginFieldURL, loginFieldUsername, loginFieldPassword}
+		return []int{loginFieldName, loginFieldURL, loginFieldUsername, loginFieldPassword, toggleInsecureField}
 	}
-	return []int{loginFieldName, loginFieldURL, loginFieldToken}
+	return []int{loginFieldName, loginFieldURL, loginFieldToken, toggleInsecureField}
 }
 
 func (m *ServerLoginModel) refocus() {
@@ -123,7 +127,9 @@ func (m *ServerLoginModel) refocus() {
 	for _, i := range []int{loginFieldName, loginFieldURL, loginFieldToken, loginFieldUsername, loginFieldPassword} {
 		m.inputs[i].Blur()
 	}
-	m.inputs[vis[m.focus]].Focus()
+	if cur := vis[m.focus]; cur >= 0 {
+		m.inputs[cur].Focus()
+	}
 }
 
 // Update handles navigation, the insecure toggle and submission.
@@ -163,8 +169,19 @@ func (m ServerLoginModel) Update(msg tea.Msg) (ServerLoginModel, tea.Cmd) {
 	}
 
 	vis := m.visibleFields()
+	cur := vis[m.focus]
+	if cur == toggleInsecureField {
+		// The insecure toggle row: space/x/←/→ flip it; ignore other typing.
+		if k, ok := msg.(tea.KeyMsg); ok {
+			switch k.String() {
+			case " ", "x", "left", "right":
+				m.insecure = !m.insecure
+			}
+		}
+		return m, nil
+	}
 	var cmd tea.Cmd
-	m.inputs[vis[m.focus]], cmd = m.inputs[vis[m.focus]].Update(msg)
+	m.inputs[cur], cmd = m.inputs[cur].Update(msg)
 	return m, cmd
 }
 
@@ -203,12 +220,26 @@ func (m ServerLoginModel) submit() (ServerLoginModel, tea.Cmd) {
 	return m, tokenConnectCmd(m.client, name, url, token, m.insecure)
 }
 
+// tlsAddOptions returns how to register a server over TLS. For an insecure
+// (self-signed) server it fetches the Rancher CA from /cacerts so subsequent API
+// calls verify correctly; if none is served it falls back to --no-verify (which
+// registers without a round-trip). For a trusted server it returns the zero value.
+func tlsAddOptions(url string, insecure bool) rancher.AddOptions {
+	if !insecure {
+		return rancher.AddOptions{}
+	}
+	if ca, err := rancher.FetchCACert(context.Background(), url, true); err == nil && ca != "" {
+		return rancher.AddOptions{CACert: ca}
+	}
+	return rancher.AddOptions{NoVerify: true}
+}
+
 func tokenConnectCmd(client *rancher.Client, name, url, token string, insecure bool) tea.Cmd {
 	return func() tea.Msg {
 		if client == nil {
 			return serverLoginDoneMsg{err: errors.New("rancher-cli not available")}
 		}
-		err := client.AddServer(context.Background(), name, url, strings.NewReader(token), rancher.AddOptions{NoVerify: insecure})
+		err := client.AddServer(context.Background(), name, url, strings.NewReader(token), tlsAddOptions(url, insecure))
 		return serverLoginDoneMsg{name: name, err: err}
 	}
 }
@@ -227,7 +258,7 @@ func passwordConnectCmd(client *rancher.Client, name, url, username, password st
 		if err != nil {
 			return serverLoginDoneMsg{err: err}
 		}
-		err = client.AddServer(context.Background(), name, url, strings.NewReader(key), rancher.AddOptions{NoVerify: insecure})
+		err = client.AddServer(context.Background(), name, url, strings.NewReader(key), tlsAddOptions(url, insecure))
 		return serverLoginDoneMsg{name: name, err: err}
 	}
 }
@@ -241,19 +272,29 @@ func (m ServerLoginModel) View() string {
 	title := lipgloss.NewStyle().Foreground(lipgloss.Color("33")).Bold(true).
 		Render("Connect a Rancher — " + modeName)
 
+	vis := m.visibleFields()
 	var fields []string
-	for _, i := range m.visibleFields() {
+	for pos, i := range vis {
+		if i == toggleInsecureField {
+			box := "[ ]"
+			if m.insecure {
+				box = "[x]"
+			}
+			line := fmt.Sprintf("%s  insecure TLS (self-signed) — space toggles", box)
+			if pos == m.focus {
+				fields = append(fields, lipgloss.NewStyle().Foreground(lipgloss.Color("236")).
+					Background(lipgloss.Color("86")).Bold(true).Render("▶ "+line))
+			} else {
+				fields = append(fields, "  "+lipgloss.NewStyle().Foreground(lipgloss.Color("250")).Render(line))
+			}
+			continue
+		}
 		fields = append(fields, m.inputs[i].View())
 	}
 	form := lipgloss.JoinVertical(lipgloss.Left, fields...)
 
-	insecure := "verify TLS"
-	if m.insecure {
-		insecure = lipgloss.NewStyle().Foreground(lipgloss.Color("203")).Render("INSECURE (TLS verification off)")
-	}
-
 	var b []string
-	b = append(b, title, "", form, "", fmt.Sprintf("TLS: %s   (ctrl+k toggles)", insecure))
+	b = append(b, title, "", form)
 	if m.status != "" {
 		color := lipgloss.Color("244")
 		if strings.HasPrefix(m.status, "connect failed") || (!m.submitting && m.status != "connecting…") {

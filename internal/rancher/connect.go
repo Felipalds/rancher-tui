@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -71,6 +72,36 @@ func HeadlessToken(ctx context.Context, opts ConnectOptions) (string, error) {
 		return "", fmt.Errorf("create api key: %w", err)
 	}
 	return key, nil
+}
+
+// FetchCACert fetches a Rancher server's CA bundle from its public /cacerts
+// endpoint (served even behind a self-signed cert). Pass insecure=true for a
+// self-signed server. The returned PEM can be handed to `auth login --cacert` so
+// subsequent API calls verify TLS correctly. Returns an error if no certificate
+// is served (e.g. the server already uses a publicly-trusted cert).
+func FetchCACert(ctx context.Context, url string, insecure bool) (string, error) {
+	client, err := httpClient("", insecure)
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(url, "/")+"/cacerts", nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	buf := new(strings.Builder)
+	if _, err := io.Copy(buf, resp.Body); err != nil {
+		return "", err
+	}
+	pem := strings.TrimSpace(buf.String())
+	if !strings.Contains(pem, "-----BEGIN CERTIFICATE-----") {
+		return "", fmt.Errorf("no CA certificate served at /cacerts")
+	}
+	return pem, nil
 }
 
 // loginPath returns the public login path for a provider. The local provider is
