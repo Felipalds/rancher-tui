@@ -3,6 +3,7 @@ package views
 import (
 	"context"
 	"sort"
+	"time"
 
 	"github.com/Felipalds/rancher-tui/internal/config"
 	"github.com/Felipalds/rancher-tui/internal/rancher"
@@ -20,6 +21,31 @@ type serversLoadedMsg struct {
 
 // serverDeletedMsg is the result of removing a Rancher.
 type serverDeletedMsg struct{ err error }
+
+// serversRefreshTickMsg drives the auto-refresh of the deployer cluster list so
+// a cluster deleted on the Clusters page disappears here without a manual reload.
+type serversRefreshTickMsg struct{}
+
+// deployerReloadedMsg carries a fresh deployer cluster list (cheap file read).
+type deployerReloadedMsg struct{ deployer []string }
+
+func scheduleServersRefresh() tea.Cmd {
+	return tea.Tick(time.Second, func(time.Time) tea.Msg { return serversRefreshTickMsg{} })
+}
+
+// reloadDeployerCmd reads the deployer clusters from config.yaml (no CLI call).
+func reloadDeployerCmd() tea.Cmd {
+	return func() tea.Msg {
+		var deployer []string
+		if cfg, err := config.LoadClustersConfig("config.yaml"); err == nil {
+			for name := range cfg.Clusters {
+				deployer = append(deployer, name)
+			}
+		}
+		sort.Strings(deployer)
+		return deployerReloadedMsg{deployer: deployer}
+	}
+}
 
 // ServersListModel is the unified "Ranchers" screen: it lists the deployer's own
 // clusters and the connected Rancher servers, and lets the user add, switch and
@@ -48,8 +74,10 @@ func NewServersListModel() ServersListModel {
 	return ServersListModel{width: 80, height: 24, client: c, clientErr: err, selection: sel}
 }
 
-// Init loads the unified inventory.
-func (m ServersListModel) Init() tea.Cmd { return m.loadCmd() }
+// Init loads the unified inventory and starts the auto-refresh.
+func (m ServersListModel) Init() tea.Cmd {
+	return tea.Batch(m.loadCmd(), scheduleServersRefresh())
+}
 
 // SetSize updates dimensions.
 func (m *ServersListModel) SetSize(width, height int) {
@@ -101,6 +129,18 @@ func (m ServersListModel) Update(msg tea.Msg) (ServersListModel, tea.Cmd) {
 			m.status = "server removed"
 		}
 		return m, m.loadCmd()
+
+	case serversRefreshTickMsg:
+		// Auto-refresh the deployer clusters (cheap file read) and reschedule.
+		return m, tea.Batch(reloadDeployerCmd(), scheduleServersRefresh())
+
+	case deployerReloadedMsg:
+		m.deployer = msg.deployer
+		m.rows = BuildUnifiedRows(m.deployer, m.servers, m.selection.Server)
+		if m.cursor >= len(m.rows) {
+			m.cursor = 0
+		}
+		return m, nil
 
 	case tea.KeyMsg:
 		switch msg.String() {

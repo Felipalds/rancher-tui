@@ -82,6 +82,37 @@ func TestServersSwitchOnlyWorksOnRancherRow(t *testing.T) {
 	assert.Equal(t, "dev", sel.Server)
 }
 
+func TestServersAutoRefreshDropsDeletedDeployerCluster(t *testing.T) {
+	m := loadedServersModel(t) // deployer: ["aws-prod"], servers: dev, stage
+	require.Contains(t, deployerNames(m.rows), "aws-prod")
+
+	// config.yaml no longer has aws-prod -> the refresh reload drops it.
+	m, _ = m.Update(deployerReloadedMsg{deployer: nil})
+	assert.NotContains(t, deployerNames(m.rows), "aws-prod")
+	// Ranchers are untouched by a deployer-only reload.
+	assert.Contains(t, rancherNames(m.rows), "dev")
+}
+
+func deployerNames(rows []UnifiedRow) []string {
+	var out []string
+	for _, r := range rows {
+		if r.Section == sectionDeployer {
+			out = append(out, r.Name)
+		}
+	}
+	return out
+}
+
+func rancherNames(rows []UnifiedRow) []string {
+	var out []string
+	for _, r := range rows {
+		if r.Section == sectionRanchers {
+			out = append(out, r.Name)
+		}
+	}
+	return out
+}
+
 func TestServersEnterOpensClusterDetailForRancher(t *testing.T) {
 	m := loadedServersModel(t)
 	// deployer row (cursor 0): enter does not open the detail.
