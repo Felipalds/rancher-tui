@@ -235,8 +235,8 @@ func deploySavedClusterCmd(savedName string) tea.Cmd {
 			return savedClusterDeployedMsg{err: fmt.Errorf("saved cluster %q has no config", savedName)}
 		}
 
-		// Resolve the referenced credential into live keys at deploy time.
-		accessKey, secretKey := "", ""
+		// Resolve the referenced credential into live auth at deploy time.
+		var auth map[string]interface{}
 		if sc.CredentialName != "" {
 			creds, err := credentials.LoadCredentials("cloud-credentials.yaml")
 			if err != nil {
@@ -246,10 +246,10 @@ func deploySavedClusterCmd(savedName string) tea.Cmd {
 			if err != nil {
 				return savedClusterDeployedMsg{err: fmt.Errorf("saved credential %q not found — recreate it in Credentials: %w", sc.CredentialName, err)}
 			}
-			accessKey, secretKey = awsCred.AccessKey, awsCred.SecretKey
+			auth = awsCred.ProviderAuth()
 		}
 
-		cluster := cloneClusterForDeploy(sc.Config, accessKey, secretKey)
+		cluster := cloneClusterForDeploy(sc.Config, auth)
 
 		// Allocate the auto-unique name and add the cluster in a single locked
 		// transaction, so two concurrent one-click deploys can't pick the same
@@ -268,16 +268,20 @@ func deploySavedClusterCmd(savedName string) tea.Cmd {
 }
 
 // cloneClusterForDeploy copies a saved (secret-free) ClusterConfig, injecting the
-// resolved credential keys and marking it for deployment, without mutating src.
-func cloneClusterForDeploy(src *config.ClusterConfig, accessKey, secretKey string) *config.ClusterConfig {
+// resolved credential auth and marking it for deployment, without mutating src.
+func cloneClusterForDeploy(src *config.ClusterConfig, auth map[string]interface{}) *config.ClusterConfig {
 	clone := *src
 
 	providerConfig := make(map[string]interface{}, len(src.Provider.Config)+2)
 	for k, v := range src.Provider.Config {
+		if k == "access_key" || k == "secret_key" || k == "profile" {
+			continue
+		}
 		providerConfig[k] = v
 	}
-	providerConfig["access_key"] = accessKey
-	providerConfig["secret_key"] = secretKey
+	for k, v := range auth {
+		providerConfig[k] = v
+	}
 	clone.Provider.Config = providerConfig
 
 	kubeConfig := make(map[string]interface{}, len(src.Kubernetes.Config))

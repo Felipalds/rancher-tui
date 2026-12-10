@@ -15,12 +15,23 @@ type CloudCredentials struct {
 	// Future: Azure, GCP, etc.
 }
 
-// AWSCredential represents AWS access credentials
+// AWSCredential authenticates either with an access key pair or with a named
+// AWS CLI profile, whatever credential type the profile uses.
 type AWSCredential struct {
 	Name          string `yaml:"name"`
-	AccessKey     string `yaml:"access_key"`
-	SecretKey     string `yaml:"secret_key"`
+	AccessKey     string `yaml:"access_key,omitempty"`
+	SecretKey     string `yaml:"secret_key,omitempty"`
+	Profile       string `yaml:"profile,omitempty"`
 	DefaultRegion string `yaml:"default_region,omitempty"`
+}
+
+// ProviderAuth returns the provider config keys that authenticate with AWS:
+// the profile name, otherwise the access key pair.
+func (a AWSCredential) ProviderAuth() map[string]interface{} {
+	if a.Profile != "" {
+		return map[string]interface{}{"profile": a.Profile}
+	}
+	return map[string]interface{}{"access_key": a.AccessKey, "secret_key": a.SecretKey}
 }
 
 // LoadCredentials loads credentials from file
@@ -57,7 +68,7 @@ func (c *CloudCredentials) Save(path string) error {
 	}
 
 	// File permission 0600 for security (only owner can read/write)
-	if err := os.WriteFile(path, data, 0600); err != nil {
+	if err := os.WriteFile(path, data, 0o600); err != nil {
 		return fmt.Errorf("failed to write credentials file: %w", err)
 	}
 
@@ -120,11 +131,25 @@ func (a *AWSCredential) Validate() error {
 	if a.Name == "" {
 		return fmt.Errorf("credential name is required")
 	}
-	if a.AccessKey == "" {
-		return fmt.Errorf("AWS access key is required")
+	return ValidateAuth(a.Profile, a.AccessKey, a.SecretKey)
+}
+
+// ValidateAuth checks an AWS authentication choice: an AWS profile alone, or a
+// complete access key pair. It is the single rule shared by the credential
+// record and the AWS provider's config validation.
+func ValidateAuth(profile, accessKey, secretKey string) error {
+	hasKeys := accessKey != "" || secretKey != ""
+	if profile != "" {
+		if hasKeys {
+			return fmt.Errorf("use either an AWS profile or an access key pair, not both")
+		}
+		return nil
 	}
-	if a.SecretKey == "" {
-		return fmt.Errorf("AWS secret key is required")
+	if accessKey == "" {
+		return fmt.Errorf("AWS access key is required (or set an AWS profile)")
+	}
+	if secretKey == "" {
+		return fmt.Errorf("AWS secret key is required (or set an AWS profile)")
 	}
 	return nil
 }

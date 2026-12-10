@@ -124,6 +124,29 @@ func TestGetRequiredFields(t *testing.T) {
 	assert.True(t, fieldNames["security_group_id"])
 }
 
+func TestAWSConfig_FromMap_Profile(t *testing.T) {
+	cfg := &AWSConfig{}
+	cfg.FromMap(map[string]interface{}{"profile": "dev-sso"})
+
+	assert.Equal(t, "dev-sso", cfg.Profile)
+	assert.Empty(t, cfg.AccessKey)
+	assert.Empty(t, cfg.SecretKey)
+}
+
+func TestGetRequiredFields_IncludesProfile(t *testing.T) {
+	found := false
+	for _, f := range GetRequiredFields() {
+		if f.Name == "profile" {
+			found = true
+			assert.False(t, f.Required)
+		}
+		if f.Name == "access_key" || f.Name == "secret_key" {
+			assert.False(t, f.Required, "%s is optional when a profile is set", f.Name)
+		}
+	}
+	assert.True(t, found, "profile field missing")
+}
+
 func TestGetDefaultConfig(t *testing.T) {
 	defaults := GetDefaultConfig()
 

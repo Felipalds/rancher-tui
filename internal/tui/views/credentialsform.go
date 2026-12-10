@@ -25,7 +25,7 @@ func NewCredentialsFormModel() CredentialsFormModel {
 	m := CredentialsFormModel{
 		width:      80,
 		height:     20,
-		inputs:     make([]textinput.Model, 4),
+		inputs:     make([]textinput.Model, 5),
 		focusIndex: 0,
 		editMode:   false,
 		returnTo:   StateCredentialsList, // Default return to credentials list
@@ -52,11 +52,17 @@ func NewCredentialsFormModel() CredentialsFormModel {
 	m.inputs[2].CharLimit = 100
 	m.inputs[2].Width = 40
 
-	// Field 3: Default Region
+	// Field 3: AWS CLI profile (optional; replaces the access/secret keys)
 	m.inputs[3] = textinput.New()
-	m.inputs[3].Placeholder = "us-east-1"
-	m.inputs[3].CharLimit = 20
+	m.inputs[3].Placeholder = "aws cli profile name"
+	m.inputs[3].CharLimit = 50
 	m.inputs[3].Width = 40
+
+	// Field 4: Default Region
+	m.inputs[4] = textinput.New()
+	m.inputs[4].Placeholder = "us-east-1"
+	m.inputs[4].CharLimit = 20
+	m.inputs[4].Width = 40
 
 	return m
 }
@@ -137,7 +143,8 @@ func (m CredentialsFormModel) Update(msg tea.Msg) (CredentialsFormModel, tea.Cmd
 		m.inputs[0].SetValue(msg.credential.Name)
 		m.inputs[1].SetValue(msg.credential.AccessKey)
 		m.inputs[2].SetValue(msg.credential.SecretKey)
-		m.inputs[3].SetValue(msg.credential.DefaultRegion)
+		m.inputs[3].SetValue(msg.credential.Profile)
+		m.inputs[4].SetValue(msg.credential.DefaultRegion)
 		return m, nil
 
 	case credentialSavedMsg:
@@ -182,6 +189,7 @@ func (m CredentialsFormModel) View() string {
 		"Credential Name:",
 		"Access Key:",
 		"Secret Key:",
+		"AWS Profile:",
 		"Default Region:",
 	}
 
@@ -256,7 +264,8 @@ func (m CredentialsFormModel) saveCredential() tea.Cmd {
 			Name:          m.inputs[0].Value(),
 			AccessKey:     m.inputs[1].Value(),
 			SecretKey:     m.inputs[2].Value(),
-			DefaultRegion: m.inputs[3].Value(),
+			Profile:       m.inputs[3].Value(),
+			DefaultRegion: m.inputs[4].Value(),
 		}
 
 		// Validate

@@ -8,6 +8,7 @@ import (
 type AWSConfig struct {
 	AccessKey       string
 	SecretKey       string
+	Profile         string
 	Region          string
 	SubnetID        string
 	SecurityGroupID string
@@ -33,6 +34,9 @@ func (c *AWSConfig) FromMap(m map[string]interface{}) {
 	}
 	if v, ok := m["secret_key"].(string); ok {
 		c.SecretKey = v
+	}
+	if v, ok := m["profile"].(string); ok {
+		c.Profile = v
 	}
 	if v, ok := m["region"].(string); ok {
 		c.Region = v
@@ -121,14 +125,21 @@ func GetRequiredFields() []core.FormField {
 			Name:        "access_key",
 			Label:       "AWS Access Key",
 			Description: "AWS IAM access key ID",
-			Required:    true,
+			Required:    false,
 			Type:        "string",
 		},
 		{
 			Name:        "secret_key",
 			Label:       "AWS Secret Key",
 			Description: "AWS IAM secret access key",
-			Required:    true,
+			Required:    false,
+			Type:        "string",
+		},
+		{
+			Name:        "profile",
+			Label:       "AWS Profile",
+			Description: "AWS CLI profile; used instead of access/secret keys",
+			Required:    false,
 			Type:        "string",
 		},
 		{

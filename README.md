@@ -21,7 +21,7 @@ Automated deployment tool for Kubernetes clusters (RKE2/K3s) with Rancher on AWS
 - **Rancher Management** - Deploy Rancher (standard or Prime) with configurable bootstrap password
 - **Multi-Cluster Management** - Create, monitor, and delete clusters independently
 - **Live Deployment Logs** - Real-time log viewer occupying 33% of the screen
-- **Credentials & Profiles** - Save and reuse AWS credentials and infrastructure profiles
+- **Credentials & Profiles** - Save and reuse AWS credentials (access keys or an AWS CLI profile) and infrastructure profiles
 - **Infrastructure Cleanup** - Delete clusters with full `tofu destroy` and config removal
 
 ## Prerequisites
@@ -236,6 +236,7 @@ Tests use [testify](https://github.com/stretchr/testify) with table-driven patte
 
 ### OpenTofu Errors
 - Verify AWS credentials are valid
+- With an AWS profile, deploys check the session first (`aws sts get-caller-identity --profile <name>`). If it reports `has no valid session`, refresh the profile's credentials (for SSO: `aws sso login --profile <name>`) and retry. The check is skipped when the `aws` CLI is not installed.
 - Check subnet and security group exist in the specified region
 - Ensure IAM permissions include EC2 full access
 

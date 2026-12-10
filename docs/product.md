@@ -48,6 +48,7 @@ See `feats/6-rancher-control-plane-tui.md` (vision), `feats/rancher-features-tod
 | Live log panel | v0.5 | 33% of screen, 1-second refresh |
 | Real infrastructure delete | v0.5 | tofu destroy + cleanup |
 | Credentials management | v0.5 | Save/load AWS credential sets |
+| AWS CLI profile auth | v0.5+ | Use a profile (SSO, temporary or static) instead of access keys; session pre-check before deploy |
 | Profiles management | v0.5 | Save/load infrastructure presets |
 | AMI catalog | v0.5+ | Managed AMI table with 36 defaults |
 | Rancher upgrade | v0.5+ | In-place Rancher version upgrade via Ansible |
