@@ -38,7 +38,6 @@ because `tofu apply` is self-correcting and Ansible is idempotent.
 - One-key **retry** in the TUI, defaulting to resume, with an explicit "restart" escape hatch.
 
 **Non-goals (for now)**
-- Resuming the libvirt/Harvester `runCustomApply` path (coarse retry only).
 - Rollback / undo of partial work.
 - Concurrent deploys of the same cluster (guarded, not supported).
 
@@ -160,7 +159,6 @@ with zero playbook changes.
 - Per-phase input **hashing** → drift-aware resume + safe `tofu apply` skip.
 - Ansible `k8s`/`rancher` **tags** + sub-markers → Rancher-only retries skip the k8s replay;
   checkpoint `k8s-ready`.
-- Checkpoints for the **libvirt custom-apply** path.
 - `runCommand` abstraction → full runner unit tests; concurrency-guard hardening.
 - Optional `partial` status.
 

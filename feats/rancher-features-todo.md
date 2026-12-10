@@ -6,11 +6,10 @@ is coded without your approval and understanding (see `../LEARN/`).
 **Scope decisions (locked for now):**
 - ✅ **Create Rancher** (bootstrap a new Rancher) and **manage it**.
 - ✅ **Connect to an existing Rancher** and manage it.
-- ✅ **Create Harvester** clusters — **create only, no management yet.**
 - ⏸️ **Auth / session / multi-server** — deferred. Early milestones assume a single Rancher +
   a pasted token (or kubeconfig) from an env var / config file. Real auth comes later.
-- 🎯 **First usable goal:** a TUI that can *create a simple Rancher*, *manage it with live
-  views*, and *create a simple Harvester cluster*.
+- 🎯 **First usable goal:** a TUI that can *create a simple Rancher* and *manage it with live
+  views*.
 
 **Cross-cutting principles (apply to every view we build):**
 - Every resource view is **live**: **sortable, filterable, watch-backed, with context
@@ -45,13 +44,6 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⭐ = you flagged as su
       standard), simplified "create a simple Rancher" flow.
 - [ ] On success, **auto-connect** the TUI to the new Rancher (hand the token to Milestone 0).
 - [ ] Minimal post-install health check (Rancher reachable, `/v1/schemas` responds).
-
-## Milestone 2 — Create Harvester (create only)
-
-- [ ] Finish/verify the **libvirt ISO auto-install** path (`feats/2-harvester-libvirt.md`) to
-      "create a simple Harvester" end-to-end.
-- [ ] Create-form (or wizard) for a simple Harvester cluster.
-- [ ] *(No Harvester management views — out of scope for now.)*
 
 ## Milestone 3 — Live Kubernetes views (k9s core, read-first) ⭐
 
@@ -149,7 +141,6 @@ Apps use the **Steve** side (`catalog.cattle.io.clusterrepos` / `apps`, `?action
   secret storage, token lifecycle, TLS pinning/CA bundles, multiple Rancher servers, RBAC
   pre-checks. (Security principle still applies now: verify TLS, don't log tokens — see the
   GO-2025-3648 note in `../LEARN/steve-api.md`.)
-- ⏸️ **Harvester management** (only create for now).
 - ⏸️ Packaging/signing/Homebrew, telemetry, e2e CI — fold in once the core is usable.
 
 ---
@@ -158,4 +149,3 @@ Apps use the **Steve** side (`catalog.cattle.io.clusterrepos` / `apps`, `?action
 
 - Vision & architecture: `feats/6-rancher-control-plane-tui.md`
 - Learning material: `../LEARN/steve-api.md`, `../LEARN/norman-api.md`
-- Harvester create path: `feats/2-harvester-libvirt.md`

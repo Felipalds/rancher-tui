@@ -3,7 +3,7 @@
 **Status:** Phase 1 implemented; later phases in progress / proposed.
 
 Grows the project from an RKE2/K3s + Rancher-on-AWS deployer into **rancher-tui**: a
-keyboard-first TUI for the Rancher product family (Rancher, Harvester, Longhorn,
+keyboard-first TUI for the Rancher product family (Rancher, Longhorn,
 observability, RKE2, K3s) across cloud and local environments. Ships in phases.
 
 ## Phase 1 — Foundation (implemented)
@@ -24,9 +24,6 @@ All Phase 1 work is TDD-first, table-driven with testify.
 
 ## Later phases
 
-- **Phase 2 — Harvester installs (in progress):** local Harvester via libvirt ISO
-  auto-install is implemented but not yet end-to-end verified — see
-  `feats/2-harvester-libvirt.md`. Cloud Harvester is not started.
 - **Longhorn (proposed):** block-storage management (Helm/Ansible on an existing cluster).
 - **Observability (proposed):** Rancher monitoring / Prometheus + Grafana.
 - **Environments (proposed):** production vs. test presets.
@@ -42,6 +39,6 @@ All Phase 1 work is TDD-first, table-driven with testify.
 ```bash
 make build   # produces ./rancher-tui
 make test    # all packages green
-./rancher-tui list-orchestrators   # rke2, k3s, docker, harvester
-./rancher-tui list-providers       # aws, libvirt
+./rancher-tui list-orchestrators   # rke2, k3s, docker
+./rancher-tui list-providers       # aws
 ```

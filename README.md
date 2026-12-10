@@ -5,8 +5,7 @@ Automated deployment tool for Kubernetes clusters (RKE2/K3s) with Rancher on AWS
 > **Where this is going:** rancher-tui is becoming **the live terminal UI for Rancher** —
 > a k9s/neovim-class client that connects to a running Rancher and lets you see and control
 > what it manages (Rancher stays the backend; the deployer becomes the day-0 bootstrap). Scope
-> in progress: **create + manage Rancher**, **connect to an existing Rancher**, and **create
-> Harvester** clusters (create-only). See [`feats/6-rancher-control-plane-tui.md`](feats/6-rancher-control-plane-tui.md)
+> in progress: **create + manage Rancher** and **connect to an existing Rancher**. See [`feats/6-rancher-control-plane-tui.md`](feats/6-rancher-control-plane-tui.md)
 > for the vision, [`feats/rancher-features-todo.md`](feats/rancher-features-todo.md) for the
 > build order, and [`LEARN/`](LEARN/) to understand the Rancher APIs it rests on.
 
@@ -17,7 +16,6 @@ Automated deployment tool for Kubernetes clusters (RKE2/K3s) with Rancher on AWS
 - **Interactive Fullscreen TUI** - Bubbletea-based terminal interface with live log panel
 - **AWS EC2 Deployment** - Automated multi-node instance provisioning with OpenTofu
 - **RKE2 & K3s Support** - Choose between production-grade RKE2 or lightweight K3s
-- **Harvester & Vagrant (scaffolded)** - Harvester HCI orchestrator and a Vagrant/libvirt local provider are wired in; full install flows land in a later phase
 - **Rancher Management** - Deploy Rancher (standard or Prime) with configurable bootstrap password
 - **Multi-Cluster Management** - Create, monitor, and delete clusters independently
 - **Live Deployment Logs** - Real-time log viewer occupying 33% of the screen
@@ -195,19 +193,17 @@ rancher-tui is evolving from a RKE2/K3s + Rancher deployer into **the live TUI c
 Rancher**. The work is phased:
 
 - **Phase 1 (done):** rebrand to rancher-tui, Astronvim-style dashboard home screen,
-  nvim-style keybinding/command engine, and Harvester + Vagrant/libvirt scaffolding.
+  nvim-style keybinding/command engine.
 - **Live-client milestones (next):** a Rancher client (`internal/rancher/`) with
   **live, sortable, filterable, watch-backed** resource views and **YAML editing in neovim**;
-  create & manage Rancher; connect to an existing Rancher; create a simple Harvester cluster;
+  create & manage Rancher; connect to an existing Rancher;
   then Kubernetes actions, Rancher management (clusters/projects/users/RBAC/settings), and
   apps/Fleet. Auth/session/multi-server is **deferred**.
 
 See [`feats/6-rancher-control-plane-tui.md`](feats/6-rancher-control-plane-tui.md) for the
 vision, [`feats/rancher-features-todo.md`](feats/rancher-features-todo.md) for the prioritized
 build order, [`LEARN/`](LEARN/) for the Steve/Norman API background, and
-[`feats/rancher-tui-transformation.md`](feats/rancher-tui-transformation.md) /
-[`feats/2-harvester-libvirt.md`](feats/2-harvester-libvirt.md) for the earlier plan and the
-Harvester create path.
+[`feats/rancher-tui-transformation.md`](feats/rancher-tui-transformation.md) for the earlier plan.
 
 ## Documentation
 

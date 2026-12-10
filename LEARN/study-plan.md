@@ -86,7 +86,7 @@ Suggested pace: ~2 short sessions. Steps 1–4 = the "why/what" (big picture). S
   - What: the prioritized backlog (Milestone 0→7) we implement one feature at a time.
   - After: you know exactly what we build first and can reorder it if you disagree.
   - Self-check: What's in Milestone 0 and why must it come before everything? Which milestone is
-    "create Harvester"? What's explicitly deferred?
+    "connect to Rancher"? What's explicitly deferred?
 
 - [ ] **8. Connect docs → existing code** (skim, ~30 min) — read these source files with the
   architecture doc open:
@@ -100,7 +100,6 @@ Suggested pace: ~2 short sessions. Steps 1–4 = the "why/what" (big picture). S
     "background work + log file," i.e. the seed of durable job state?
 
 - [ ] **9. Optional background** — *as needed*
-  - `feats/2-harvester-libvirt.md` — the Harvester create path (Milestone 2).
   - `feats/rancher-tui-transformation.md` — the earlier Phase-1 plan (context).
   - `CLAUDE.md` — the project's working rules (incl. "don't code what you haven't approved").
   - `LEARN/README.md` — index + planned future notes.

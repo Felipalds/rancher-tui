@@ -14,10 +14,10 @@ type ProfilesConfig struct {
 
 // Profile represents a saved configuration profile
 type Profile struct {
-	Name              string `yaml:"name"`
-	Region            string `yaml:"region"`
-	SubnetID          string `yaml:"subnet_id"`
-	SecurityGroupID   string `yaml:"security_group_id"`
+	Name            string `yaml:"name"`
+	Region          string `yaml:"region"`
+	SubnetID        string `yaml:"subnet_id"`
+	SecurityGroupID string `yaml:"security_group_id"`
 	// Distro is the OS distribution display name (AMI resolved per-region at
 	// apply time). AMI is an optional explicit override; when set it wins.
 	Distro            string `yaml:"distro,omitempty"`

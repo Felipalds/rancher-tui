@@ -229,8 +229,6 @@ func VersionKeyFor(distribution string) string {
 		return "rke2_version"
 	case "k3s":
 		return "k3s_version"
-	case "harvester":
-		return "harvester_version"
 	default:
 		return "version"
 	}

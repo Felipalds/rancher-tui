@@ -64,36 +64,12 @@ const (
 	fieldImageTag       = 21
 	fieldDebugMode      = 22
 	fieldHostPort       = 23 // Docker-only: custom HTTPS port
-
-	// Harvester/Vagrant local-install fields (appended so existing indices stay
-	// stable). Shown only on the Vagrant + Harvester path.
-	fieldHvPassword  = 24
-	fieldHvToken     = 25
-	fieldHvVIP       = 26
-	fieldHvVIPMode   = 27
-	fieldHvNodeCPU   = 28
-	fieldHvNodeMem   = 29
-	fieldHvNodeDisk  = 30
-	fieldHvSubnet    = 31
-	fieldHvNTP       = 32
-	fieldHvMgmtIface = 33
-	fieldHvISOPath   = 34
-	fieldHvFirmware  = 35
 )
-
-// harvesterOnlyFields are shown only on the local Harvester (libvirt) path.
-// fieldHvPXEIP is intentionally omitted — there is no PXE server in the
-// ISO-install flow.
-var harvesterOnlyFields = []int{
-	fieldHvPassword, fieldHvToken, fieldHvVIP, fieldHvVIPMode,
-	fieldHvNodeCPU, fieldHvNodeMem, fieldHvNodeDisk,
-	fieldHvSubnet, fieldHvNTP, fieldHvMgmtIface, fieldHvFirmware, fieldHvISOPath,
-}
 
 // requiredCloudFields marks the fields that must be filled before an AWS/cloud
 // cluster can be created. The View renders a red "*" next to each. Cluster name
-// is required in every mode; the rest are hidden (and thus unmarked) on the
-// local Harvester path. fieldCustomAMI is only visible when OS Image is Custom.
+// is required in every mode; the rest are hidden (and thus unmarked) when the
+// field is not shown. fieldCustomAMI is only visible when OS Image is Custom.
 var requiredCloudFields = map[int]bool{
 	fieldClusterName:   true,
 	fieldSubnetID:      true,
@@ -123,13 +99,7 @@ type CreateFormModel struct {
 	// statusMsg surfaces inline notices (e.g. not-yet-implemented selections)
 	statusMsg string
 
-	// Harvester version picker (local-VM path): available = releases from GitHub,
-	// cached = versions with an ISO already downloaded under harvester-isos/.
-	harvesterAvailable []string
-	harvesterCached    []string
-
-	// awsOSOptions holds the AMI distro options (+"Custom") once loaded, so the
-	// shared OS Image field can be restored after leaving the Vagrant path.
+	// awsOSOptions holds the AMI distro options (+"Custom") once loaded.
 	awsOSOptions []string
 
 	// missingTools lists the external CLIs (tofu, ansible-playbook) not found in
@@ -167,7 +137,6 @@ func (m CreateFormModel) Init() tea.Cmd {
 		m.loadCredentials(),
 		m.loadProfiles(),
 		m.loadAMIsForForm(),
-		loadHarvesterVersions(),
 	)
 }
 
@@ -190,7 +159,7 @@ func (m *CreateFormModel) initFields() {
 		{
 			fieldType: FieldSelect,
 			label:     "Provider",
-			options:   []string{"AWS", "Local VM (libvirt)", "Azure (Coming soon)", "GCP (Coming soon)"},
+			options:   []string{"AWS", "Azure (Coming soon)", "GCP (Coming soon)"},
 			selected:  0,
 		},
 		// [2] Credentials selection (will be populated when credentials load)
@@ -204,7 +173,7 @@ func (m *CreateFormModel) initFields() {
 		{
 			fieldType: FieldSelect,
 			label:     "Kubernetes Distribution",
-			options:   []string{"RKE2", "K3s", "Harvester"},
+			options:   []string{"RKE2", "K3s"},
 			selected:  0,
 		},
 		// [4] Cluster Name
@@ -243,7 +212,6 @@ func (m *CreateFormModel) initFields() {
 			placeholder: "sg-xxxxx",
 		},
 		// [9] OS Image (distro picker — resolves to an AMI ID at submit time).
-		// Reused as the Harvester version picker on the local-VM (Vagrant) path.
 		{
 			fieldType: FieldSelect,
 			label:     "OS Image",
@@ -350,102 +318,6 @@ func (m *CreateFormModel) initFields() {
 			placeholder: "443",
 			hidden:      true, // Only visible in Docker mode
 		},
-		// [24] Harvester: Node Password
-		{
-			fieldType:   FieldText,
-			label:       "Node Password",
-			input:       m.createTextInput("p@ssword", 50, 40),
-			placeholder: "p@ssword",
-			hidden:      true,
-		},
-		// [25] Harvester: Cluster Token
-		{
-			fieldType:   FieldText,
-			label:       "Cluster Token",
-			input:       m.createTextInput("token", 60, 40),
-			placeholder: "token",
-			hidden:      true,
-		},
-		// [26] Harvester: Cluster VIP (static, outside the DHCP range .100-.200)
-		{
-			fieldType:   FieldText,
-			label:       "Cluster VIP",
-			input:       m.createTextInput("192.168.0.50", 20, 30),
-			placeholder: "192.168.0.50",
-			hidden:      true,
-		},
-		// [27] Harvester: VIP Mode (static default so the VIP is deterministic)
-		{
-			fieldType: FieldSelect,
-			label:     "VIP Mode",
-			options:   []string{"static", "DHCP"},
-			selected:  0,
-			hidden:    true,
-		},
-		// [28] Harvester: CPUs per Node
-		{
-			fieldType:   FieldText,
-			label:       "CPUs per Node",
-			input:       m.createTextInput("8", 3, 10),
-			placeholder: "8",
-			hidden:      true,
-		},
-		// [29] Harvester: Memory per Node (MB)
-		{
-			fieldType:   FieldText,
-			label:       "Memory per Node (MB)",
-			input:       m.createTextInput("16384", 7, 12),
-			placeholder: "16384",
-			hidden:      true,
-		},
-		// [30] Harvester: Disk per Node (GB)
-		{
-			fieldType:   FieldText,
-			label:       "Disk per Node (GB)",
-			input:       m.createTextInput("250", 5, 10),
-			placeholder: "250",
-			hidden:      true,
-		},
-		// [31] Harvester: Network Subnet
-		{
-			fieldType:   FieldText,
-			label:       "Network Subnet",
-			input:       m.createTextInput("192.168.0.0/24", 20, 24),
-			placeholder: "192.168.0.0/24",
-			hidden:      true,
-		},
-		// [32] Harvester: NTP Servers
-		{
-			fieldType:   FieldText,
-			label:       "NTP Servers",
-			input:       m.createTextInput("0.suse.pool.ntp.org", 100, 40),
-			placeholder: "comma-separated",
-			hidden:      true,
-		},
-		// [33] Harvester: Management Interface
-		{
-			fieldType:   FieldText,
-			label:       "Mgmt Interface",
-			input:       m.createTextInput("enp1s0", 20, 20),
-			placeholder: "enp1s0",
-			hidden:      true,
-		},
-		// [34] Harvester: Local ISO file (optional override)
-		{
-			fieldType:   FieldText,
-			label:       "Local ISO File (optional)",
-			input:       m.createTextInput("", 200, 50),
-			placeholder: "/path/to/harvester-v1.4.1-amd64.iso",
-			hidden:      true,
-		},
-		// [35] Harvester: Firmware (UEFI needs OVMF/edk2 on the host)
-		{
-			fieldType: FieldSelect,
-			label:     "Firmware",
-			options:   []string{"uefi", "bios"},
-			selected:  0,
-			hidden:    true,
-		},
 	}
 
 	// Focus first field
@@ -453,7 +325,7 @@ func (m *CreateFormModel) initFields() {
 		m.fields[0].input.Focus()
 	}
 
-	// Apply provider-dependent visibility (e.g. hide Credentials for Vagrant)
+	// Apply provider-dependent visibility (e.g. hide Credentials for AWS-only fields)
 	m.syncProviderVisibility()
 }
 
@@ -493,18 +365,6 @@ func (m *CreateFormModel) syncInstallMethodVisibility() {
 	m.syncCustomAMIVisibility()
 }
 
-// isLocalProvider returns true when the selected Provider is Vagrant (local VMM).
-func (m *CreateFormModel) isLocalProvider() bool {
-	provider := m.fields[fieldProvider].options[m.fields[fieldProvider].selected]
-	return strings.Contains(provider, "libvirt")
-}
-
-// isHarvesterDistro returns true when the selected distribution is Harvester.
-func (m *CreateFormModel) isHarvesterDistro() bool {
-	distro := m.fields[fieldK8sDistro].options[m.fields[fieldK8sDistro].selected]
-	return strings.Contains(distro, "Harvester")
-}
-
 // selectOption sets a select field to the first option containing substr.
 func (m *CreateFormModel) selectOption(fieldIdx int, substr string) {
 	for i, opt := range m.fields[fieldIdx].options {
@@ -515,31 +375,7 @@ func (m *CreateFormModel) selectOption(fieldIdx int, substr string) {
 	}
 }
 
-// coupleProviderAndDistro keeps Provider and Distribution consistent: Vagrant
-// only runs Harvester, and Harvester only runs on Vagrant. Call after either of
-// those two selects changes.
-func (m *CreateFormModel) coupleProviderAndDistro(changed int) {
-	switch changed {
-	case fieldProvider:
-		if m.isLocalProvider() {
-			m.selectOption(fieldK8sDistro, "Harvester")
-		} else if m.isHarvesterDistro() {
-			m.selectOption(fieldK8sDistro, "RKE2")
-		}
-	case fieldK8sDistro:
-		if m.isHarvesterDistro() {
-			m.selectOption(fieldProvider, "libvirt")
-		} else if m.isLocalProvider() {
-			m.selectOption(fieldProvider, "AWS")
-		}
-	}
-	m.syncProviderVisibility()
-}
-
-// awsOnlyFields are form fields that only apply to the AWS/cloud flow. They are
-// hidden for the local-VM (Vagrant + Harvester) path, which is self-contained.
-// Note: fieldOSImage/fieldCustomAMI are NOT here — they are reused as the
-// Harvester version picker on the Vagrant path (see syncProviderVisibility).
+// awsOnlyFields are form fields that only apply to the AWS/cloud flow.
 var awsOnlyFields = []int{
 	fieldCredentials, fieldRegion, fieldSubnetID, fieldSecurityGroup,
 	fieldInstanceType,
@@ -548,41 +384,13 @@ var awsOnlyFields = []int{
 	fieldImageTag, fieldDebugMode, fieldHostPort,
 }
 
-// syncProviderVisibility shows/hides fields based on the selected Provider.
-// Vagrant (local VMM) runs a self-contained Harvester install and does not use
-// any of the AWS/cloud fields, so those are hidden; for AWS we restore them and
-// defer to the install-method/AMI visibility rules.
+// syncProviderVisibility restores the AWS fields and lets the method/AMI rules
+// refine visibility.
 func (m *CreateFormModel) syncProviderVisibility() {
-	if m.isLocalProvider() {
-		for _, idx := range awsOnlyFields {
-			m.fields[idx].hidden = true
-		}
-		// Installation Method (Local/Docker) and K8s Version are cloud concepts.
-		m.fields[fieldInstallMethod].hidden = true
-		m.fields[fieldK8sVersion].hidden = true
-		// Distribution (Harvester) and Deploy Rancher stay available (a prior
-		// Docker-mode toggle may have hidden them).
-		m.fields[fieldK8sDistro].hidden = false
-		m.fields[fieldDeployRancher].hidden = false
-
-		// Show the Harvester installer fields.
-		for _, idx := range harvesterOnlyFields {
-			m.fields[idx].hidden = false
-		}
-
-		// Reuse the OS Image + Custom AMI pair as the Harvester version picker.
-		m.applyLocalVersionPicker()
-		return
-	}
-
-	// AWS: restore everything, then let the method/AMI rules refine visibility.
 	m.fields[fieldInstallMethod].hidden = false
 	m.fields[fieldK8sVersion].label = "K8s Version"
 	for _, idx := range awsOnlyFields {
 		m.fields[idx].hidden = false
-	}
-	for _, idx := range harvesterOnlyFields {
-		m.fields[idx].hidden = true
 	}
 	m.applyAWSOSImage()
 	m.syncInstallMethodVisibility()
@@ -621,10 +429,6 @@ func (m CreateFormModel) Update(msg tea.Msg) (CreateFormModel, tea.Cmd) {
 		case "ctrl+s":
 			// Save the current AWS/cloud fields as a reusable profile, named
 			// after the cluster. Profiles only cover the AWS infra fields.
-			if m.isLocalProvider() || m.isHarvesterDistro() {
-				m.statusMsg = "Profiles apply to AWS clusters only."
-				return m, nil
-			}
 			name := strings.TrimSpace(m.fields[fieldClusterName].input.Value())
 			if name == "" {
 				m.statusMsg = "Enter a cluster name first — it is used as the profile name."
@@ -697,9 +501,6 @@ func (m CreateFormModel) Update(msg tea.Msg) (CreateFormModel, tea.Cmd) {
 				if m.focusIndex == fieldInstallMethod {
 					m.syncInstallMethodVisibility()
 				}
-				if m.focusIndex == fieldProvider || m.focusIndex == fieldK8sDistro {
-					m.coupleProviderAndDistro(m.focusIndex)
-				}
 				return m, nil
 			}
 			// On the button row, left cycles between the buttons.
@@ -721,9 +522,6 @@ func (m CreateFormModel) Update(msg tea.Msg) (CreateFormModel, tea.Cmd) {
 				}
 				if m.focusIndex == fieldInstallMethod {
 					m.syncInstallMethodVisibility()
-				}
-				if m.focusIndex == fieldProvider || m.focusIndex == fieldK8sDistro {
-					m.coupleProviderAndDistro(m.focusIndex)
 				}
 				return m, nil
 			}
@@ -798,14 +596,6 @@ func (m CreateFormModel) Update(msg tea.Msg) (CreateFormModel, tea.Cmd) {
 		m.amis = msg.amis
 		return m, nil
 
-	case harvesterVersionsLoadedMsg:
-		m.harvesterAvailable = msg.available
-		m.harvesterCached = msg.cached
-		// Refresh the picker if the Vagrant path currently owns the field.
-		if m.isLocalProvider() {
-			m.applyLocalVersionPicker()
-		}
-		return m, nil
 	}
 
 	// Update focused text input
@@ -820,7 +610,6 @@ func (m CreateFormModel) Update(msg tea.Msg) (CreateFormModel, tea.Cmd) {
 
 func (m CreateFormModel) handleSubmit() (CreateFormModel, tea.Cmd) {
 	provider := m.fields[fieldProvider].options[m.fields[fieldProvider].selected]
-	distro := m.fields[fieldK8sDistro].options[m.fields[fieldK8sDistro].selected]
 
 	// Still-unimplemented cloud providers.
 	if strings.Contains(provider, "Coming soon") {
@@ -828,11 +617,6 @@ func (m CreateFormModel) handleSubmit() (CreateFormModel, tea.Cmd) {
 		return m, nil
 	}
 	m.statusMsg = ""
-
-	// Local VM path: Vagrant + Harvester (self-contained, no cloud credentials).
-	if m.isLocalProvider() || strings.Contains(distro, "Harvester") {
-		return m.handleLocalVMSubmit()
-	}
 
 	if m.isDockerMode() {
 		return m.handleDockerSubmit()
@@ -845,13 +629,12 @@ func (m CreateFormModel) handleSubmit() (CreateFormModel, tea.Cmd) {
 // only (like profiles), so the local-VM and Docker paths are rejected here.
 func (m CreateFormModel) handleSubmitSave() (CreateFormModel, tea.Cmd) {
 	provider := m.fields[fieldProvider].options[m.fields[fieldProvider].selected]
-	distro := m.fields[fieldK8sDistro].options[m.fields[fieldK8sDistro].selected]
 
 	if strings.Contains(provider, "Coming soon") {
 		m.statusMsg = "That provider is not implemented yet."
 		return m, nil
 	}
-	if m.isLocalProvider() || strings.Contains(distro, "Harvester") || m.isDockerMode() {
+	if m.isDockerMode() {
 		m.statusMsg = "Apply & Save supports AWS clusters only."
 		return m, nil
 	}
@@ -864,13 +647,12 @@ func (m CreateFormModel) handleSubmitSave() (CreateFormModel, tea.Cmd) {
 // Apply & Save.
 func (m CreateFormModel) handleSaveOnly() (CreateFormModel, tea.Cmd) {
 	provider := m.fields[fieldProvider].options[m.fields[fieldProvider].selected]
-	distro := m.fields[fieldK8sDistro].options[m.fields[fieldK8sDistro].selected]
 
 	if strings.Contains(provider, "Coming soon") {
 		m.statusMsg = "That provider is not implemented yet."
 		return m, nil
 	}
-	if m.isLocalProvider() || strings.Contains(distro, "Harvester") || m.isDockerMode() {
+	if m.isDockerMode() {
 		m.statusMsg = "Save supports AWS clusters only."
 		return m, nil
 	}
@@ -902,7 +684,6 @@ func (m *CreateFormModel) BeginEditSavedCluster(name string) tea.Cmd {
 		m.loadCredentials(),
 		m.loadProfiles(),
 		m.loadAMIsForForm(),
-		loadHarvesterVersions(),
 		loadSavedForEditCmd(name),
 	)
 }
@@ -1016,93 +797,6 @@ func (m *CreateFormModel) applyPendingCredential() {
 			return
 		}
 	}
-}
-
-// handleLocalVMSubmit builds and deploys a local Harvester cluster via Vagrant +
-// libvirt. It requires none of the AWS fields (credentials, subnet, AMI, …);
-// provider/orchestrator defaults fill in the rest.
-// localVMParams gathers every Harvester/Vagrant form value for a local install.
-type localVMParams struct {
-	name          string
-	nodePrefix    string
-	nodeCount     int
-	version       string
-	isoPath       string
-	deployRancher bool
-
-	password   string
-	token      string
-	vip        string
-	vipMode    string
-	ntpServers string
-	mgmtIface  string
-
-	nodeCPU    int
-	nodeMemMB  int
-	nodeDiskGB int
-	subnet     string
-	firmware   string
-}
-
-func (m CreateFormModel) handleLocalVMSubmit() (CreateFormModel, tea.Cmd) {
-	clusterName := m.fields[fieldClusterName].input.Value()
-	if clusterName == "" {
-		m.statusMsg = "Cluster name is required."
-		return m, nil
-	}
-
-	p := localVMParams{
-		name:          clusterName,
-		nodePrefix:    valueOr(m.fields[fieldNodePrefix].input.Value(), "harvester-node"),
-		nodeCount:     atoiOr(m.fields[fieldInstanceCount].input.Value(), 3),
-		version:       m.selectedHarvesterVersion(),
-		isoPath:       strings.TrimSpace(m.fields[fieldHvISOPath].input.Value()),
-		deployRancher: m.fields[fieldDeployRancher].options[m.fields[fieldDeployRancher].selected] == "Yes",
-
-		password:   valueOr(m.fields[fieldHvPassword].input.Value(), "p@ssword"),
-		token:      valueOr(m.fields[fieldHvToken].input.Value(), "token"),
-		vip:        valueOr(m.fields[fieldHvVIP].input.Value(), "192.168.0.131"),
-		vipMode:    m.fields[fieldHvVIPMode].options[m.fields[fieldHvVIPMode].selected],
-		ntpServers: valueOr(m.fields[fieldHvNTP].input.Value(), "0.suse.pool.ntp.org"),
-		mgmtIface:  valueOr(m.fields[fieldHvMgmtIface].input.Value(), "enp1s0"),
-
-		nodeCPU:    atoiOr(m.fields[fieldHvNodeCPU].input.Value(), 8),
-		nodeMemMB:  atoiOr(m.fields[fieldHvNodeMem].input.Value(), 16384),
-		nodeDiskGB: atoiOr(m.fields[fieldHvNodeDisk].input.Value(), 250),
-		subnet:     valueOr(m.fields[fieldHvSubnet].input.Value(), "192.168.0.0/24"),
-		firmware:   m.fields[fieldHvFirmware].options[m.fields[fieldHvFirmware].selected],
-	}
-
-	// A specific ISO file overrides the version picker; derive the version from
-	// its filename so provider and orchestrator stay consistent.
-	if p.isoPath != "" {
-		if v := deriveVersionFromISOPath(p.isoPath); v != "" {
-			p.version = v
-		}
-	}
-
-	return m, m.createLocalVMCluster(p)
-}
-
-// valueOr returns v, or fallback when v is empty.
-func valueOr(v, fallback string) string {
-	if strings.TrimSpace(v) == "" {
-		return fallback
-	}
-	return v
-}
-
-// atoiOr parses v as an int, returning fallback on empty/invalid input.
-func atoiOr(v string, fallback int) int {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return fallback
-	}
-	n := fallback
-	if _, err := fmt.Sscanf(v, "%d", &n); err != nil {
-		return fallback
-	}
-	return n
 }
 
 func (m CreateFormModel) handleDockerSubmit() (CreateFormModel, tea.Cmd) {
@@ -1439,71 +1133,6 @@ func (m CreateFormModel) saveCluster(p cloudClusterParams) tea.Cmd {
 	}
 }
 
-// createLocalVMCluster persists and deploys a local Harvester cluster (Vagrant +
-// libvirt) using all the installer values collected from the form.
-func (m CreateFormModel) createLocalVMCluster(p localVMParams) tea.Cmd {
-	return func() tea.Msg {
-		// Vagrant provider config (infrastructure: VMs, network, media).
-		providerCfg := map[string]interface{}{
-			"node_count":     p.nodeCount,
-			"node_prefix":    p.nodePrefix,
-			"node_cpu":       p.nodeCPU,
-			"node_memory_mb": p.nodeMemMB,
-			"node_disk_gb":   p.nodeDiskGB,
-			"network_subnet": p.subnet,
-			"firmware":       p.firmware,
-		}
-		if p.version != "" {
-			providerCfg["harvester_version"] = p.version
-		}
-		if p.isoPath != "" {
-			providerCfg["harvester_iso_path"] = p.isoPath
-		}
-
-		// Harvester orchestrator config (installer options).
-		kubernetesCfg := map[string]interface{}{
-			"password":       p.password,
-			"cluster_token":  p.token,
-			"vip":            p.vip,
-			"vip_mode":       p.vipMode,
-			"ntp_servers":    p.ntpServers,
-			"mgmt_interface": p.mgmtIface,
-		}
-		if p.version != "" {
-			kubernetesCfg["harvester_version"] = p.version
-		}
-
-		cluster := &config.ClusterConfig{
-			Provider: config.ProviderSection{
-				Type:   "libvirt",
-				Config: providerCfg,
-			},
-			Kubernetes: config.KubernetesSection{
-				Distribution: "harvester",
-				Config:       kubernetesCfg,
-			},
-			Cluster: config.ClusterSection{
-				NodePrefix:    p.nodePrefix,
-				InstanceCount: p.nodeCount,
-			},
-			Rancher: config.RancherSection{
-				Deploy: p.deployRancher,
-			},
-			Status: "creating",
-		}
-
-		if err := config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
-			cfg.AddCluster(p.name, cluster)
-		}); err != nil {
-			return clusterCreationErrorMsg{err: fmt.Errorf("failed to save config: %w", err)}
-		}
-
-		go deployCluster(p.name, cluster)
-
-		return clusterCreatedMsg{name: p.name}
-	}
-}
-
 func (m *CreateFormModel) updateFocus() tea.Cmd {
 	for i := range m.fields {
 		if m.fields[i].fieldType == FieldText {
@@ -1720,7 +1349,7 @@ func validateCloudRequired(clusterName, subnet, securityGroup, imageProblem, ssh
 // option. "Custom" with no AMI ID is the only failure case.
 func (m CreateFormModel) selectedImage() (distro, ami, problem string) {
 	osImageOption := m.fields[fieldOSImage].options[m.fields[fieldOSImage].selected]
-	if osImageOption == customVersionOption {
+	if osImageOption == customAMIOption {
 		ami = strings.TrimSpace(m.fields[fieldCustomAMI].input.Value())
 		if ami == "" {
 			return "", "", "Custom AMI ID is required (OS Image is set to Custom)."
@@ -2031,10 +1660,6 @@ func deployCluster(name string, clusterConfig *config.ClusterConfig) {
 		clusterConfig.InstanceDNS = outputs.InstanceDNSNames
 		if len(outputs.InstanceDNSNames) > 0 {
 			clusterConfig.RancherURL = fmt.Sprintf("https://%s", outputs.InstanceDNSNames[0])
-		}
-		// Harvester (libvirt) dashboard lives on the VIP; surface it as the URL.
-		if vip, ok := clusterConfig.Kubernetes.Config["vip"].(string); ok && vip != "" {
-			clusterConfig.RancherURL = fmt.Sprintf("https://%s", vip)
 		}
 		_ = config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
 			cfg.AddCluster(name, clusterConfig)

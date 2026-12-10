@@ -11,8 +11,6 @@ import (
 	"time"
 
 	"github.com/Felipalds/rancher-tui/internal/config"
-	"github.com/Felipalds/rancher-tui/internal/core"
-	"github.com/Felipalds/rancher-tui/internal/providers/libvirt"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -159,30 +157,6 @@ func destroyCluster(name string) {
 	buildDir := cluster.BuildDir
 	if buildDir == "" {
 		buildDir = filepath.Join("clusters", name)
-	}
-
-	// Local libvirt clusters are torn down with virsh, not OpenTofu.
-	if cluster.Provider.Type == string(core.ProviderLibvirt) {
-		writeLog("Tearing down libvirt VMs, network and disks...")
-		var w io.Writer = io.Discard
-		if logFile != nil {
-			w = logFile
-		}
-		if err := libvirt.Teardown(ctx, name, buildDir, w); err != nil {
-			writeLog(fmt.Sprintf("Warning: libvirt teardown reported: %v", err))
-		}
-		if err := os.RemoveAll(buildDir); err != nil {
-			writeLog(fmt.Sprintf("Warning: failed to remove build directory: %v", err))
-		}
-		writeLog("Removing cluster from config.yaml...")
-		_ = config.Mutate("config.yaml", func(c *config.ClustersConfig) {
-			c.DeleteCluster(name)
-		})
-		writeLog(fmt.Sprintf("Cluster '%s' deleted successfully", name))
-		if logFile != nil {
-			logFile.Close()
-		}
-		return
 	}
 
 	// Destroy infrastructure with tofu

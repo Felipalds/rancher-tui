@@ -32,8 +32,6 @@ control what Rancher manages, we speak Rancher's two API layers:
 
 - `kubernetes-api.md` — raw kube API basics (exec, logs, port-forward over SPDY/websocket).
 - `bubbletea-architecture.md` — the Elm/TEA model, how our state machine fits a client app.
-- `harvester-install.md` — how Harvester is created (ISO auto-install / cloud); **create-only**
-  for now, no management.
 - `watch-and-informer-cache.md` — how to keep a local store fed by watches (the k9s trick).
 
 ## How to read the API files

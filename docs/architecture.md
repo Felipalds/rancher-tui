@@ -90,7 +90,7 @@ closing — the one place persistence is needed. (See ADRs below.)
 │  │ • Norman client  (/v3)        │◄───▶│ • resource store (in-mem cache,    │    │
 │  │ • cluster-proxy router        │     │   keyed by id, tracks revision)    │    │
 │  │   (/k8s/clusters/<id>/v1)     │     │ • delta → tea.Msg bridge           │    │
-│  │ • Target (Rancher | Harvester)│     │ • reconnect: backoff + resume      │    │
+│  │ • Target (Rancher)            │     │ • reconnect: backoff + resume      │    │
 │  └──────────────────────────────┘     └────────────────────────────────────┘    │
 │  ┌──────────────────────────────┐     ┌────────────────────────────────────┐    │
 │  │ Schema registry               │     │ Transport                          │    │
@@ -106,13 +106,13 @@ closing — the one place persistence is needed. (See ADRs below.)
    ▼                   ▼                                 ▼
 ┌───────────────────────────────────────┐   ┌──────────────────────────────────────┐
 │  DOMAIN  (thin, schema-driven)         │   │  DAY-0 BOOTSTRAP  (existing deployer)  │
-│  • Rancher mgmt: clusters, projects,   │   │  • providers: aws, libvirt             │
+│  • Rancher mgmt: clusters, projects,   │   │  • providers: aws                      │
 │    users/RBAC, settings, import tokens │   │  • orchestrators: rke2, k3s, docker,   │
-│    (via Norman)                        │   │    harvester                           │
+│    (via Norman)                        │   │                                        │
 │  • K8s resources: generic, any CRD     │   │  • generator: text/template renderer   │
 │    (via Steve)                         │   │  • workflow runner (ModularRunner)     │
-│  • internal/harvester: CREATE-only     │   │  • durable JOB STATE + detached        │
-│    (isolated; mgmt later via Steve)    │   │    workers + per-cluster logs          │
+│                                        │   │  • durable JOB STATE + detached        │
+│                                        │   │    workers + per-cluster logs          │
 └───────────────────────────────────────┘   └──────────────────────────────────────┘
    │                   │                                 │ tofu · ansible · virsh/qemu
    ▼                   ▼                                 ▼
@@ -121,14 +121,14 @@ closing — the one place persistence is needed. (See ADRs below.)
 │  config.yaml · cloud-credentials.yaml · profiles.yaml · amis.yaml ·              │
 │  job-state records · logs/<name>.log · ~/.config/rancher-tui (keymaps/theme, later)│
 └────────────────────────────────────────────────────────────────────────────────┘
-                      │ HTTPS (/v1 /v3 /k8s), websocket (/v1/subscribe), SSH, libvirt
+                      │ HTTPS (/v1 /v3 /k8s), websocket (/v1/subscribe), SSH         
                       ▼
 ╔══════════════════════════════════════════════════════════════════════════════╗
 ║  EXTERNAL SYSTEMS                                                               ║
 ║  • Rancher server   — Steve /v1 · Norman /v3 · cluster proxy  (the backend)     ║
 ║  • Downstream clusters — reached via /k8s/clusters/<id>/v1                       ║
-║  • Harvester        — created via libvirt/KVM ISO; (later) its own Steve /v1     ║
-║  • Cloud / infra    — AWS EC2 (OpenTofu), libvirt/KVM (virsh/qemu)              ║
+║                                                                                  ║
+║  • Cloud / infra    — AWS EC2 (OpenTofu)                                        ║
 ║  • Local tools      — $EDITOR/neovim (YAML), OS keyring (later)                  ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
 ```
@@ -155,7 +155,7 @@ closing — the one place persistence is needed. (See ADRs below.)
 | Steve client | Generic Kubernetes access: list/get/create/update/delete any type; passes `filter`/`sort`/`page`/`projectsornamespaces`; triggers `?link=`/`?action=`. |
 | Norman client | Rancher **management** objects: clusters, projects, users, roles, settings, registration tokens; actions like `generateKubeconfig`. |
 | Cluster-proxy router | Rewrites requests to `/k8s/clusters/<id>/v1` so the same Steve code works against any downstream cluster. |
-| Target abstraction | A connection = endpoint + token + kind (`Rancher` or `Harvester`). Makes "manage Harvester later" just another target. |
+| Target abstraction | A connection = endpoint + token + kind (`Rancher`). Makes a future target type just another target. |
 | **Watch engine (`rancher/watch`)** | Opens `/v1/subscribe`, maintains the in-memory **resource store** (keyed by id, tracks `revision`), turns deltas into `tea.Msg`, reconnects with backoff and resumes from `revision`. The thing that makes views *live*. ⭐ |
 | Schema registry | Fetches `/v1/schemas` & `/v3/schemas`; derives table columns, allowed verbs, and available links/actions — so new CRDs render with zero hardcoding. |
 | Transport | `net/http` plumbing: **TLS verification on by default**, retry/backoff, client-side rate limiting, auth-header injection. |
@@ -167,21 +167,20 @@ closing — the one place persistence is needed. (See ADRs below.)
 |---|---|
 | Rancher management | Maps management views (cluster list, import, projects, users/RBAC, settings) to Norman calls. |
 | Kubernetes resources | Generic resource model over Steve; most views need no type-specific code. |
-| `internal/harvester` (isolated) | Harvester-specific knowledge. **Create-only** today; kept separate so management (via Harvester's own Steve endpoint) can be added later without a second binary. |
 
 **Day-0 bootstrap (existing, demoted)** — unchanged deployer, now one feature among many.
 
 | Component | Responsibility |
 |---|---|
-| Providers (`providers/*`) | Infra generation/apply: `aws` (OpenTofu/EC2), `libvirt` (KVM/ISO). |
-| Orchestrators (`orchestrators/*`) | K8s install via Ansible: `rke2`, `k3s`, `docker`, `harvester`. |
+| Providers (`providers/*`) | Infra generation/apply: `aws` (OpenTofu/EC2). |
+| Orchestrators (`orchestrators/*`) | K8s install via Ansible: `rke2`, `k3s`, `docker`. |
 | Generator (`generator`) | `text/template` renderer for Terraform + Ansible. |
 | Workflow runner (`workflow`) | `ModularRunner` deploy pipeline. |
 | **Job state + detached workers** (new/formalized) | Durable record (stage/status/hashes/timestamps) + a worker that writes `logs/<name>.log`, so a create survives the UI closing and the TUI reattaches on launch. Replaces "fire-and-forget goroutine." |
 
 **Persistence** — local files, `0600` for anything with secrets (see Config Files in CLAUDE.md).
 
-**External systems** — Rancher (Steve + Norman + proxy), downstream clusters, Harvester, cloud/libvirt infra, and local tools (`$EDITOR`, keyring later).
+**External systems** — Rancher (Steve + Norman + proxy), downstream clusters, cloud infra, and local tools (`$EDITOR`, keyring later).
 
 ### Key data flows (target)
 
@@ -197,9 +196,9 @@ EDIT YAML (neovim)
   select resource ──► client GET object ──► temp file ──► $EDITOR/neovim
        ──► user saves ──► diff & confirm ──► client PUT/PATCH ──► watch delta ──► table updates
 
-CREATE RANCHER / HARVESTER (day-0)
+CREATE RANCHER (day-0)
   form/wizard ──► job state written (status=creating) ──► detached worker runs
-       (tofu/ansible  or  libvirt/ISO) ──► streams logs/<name>.log
+       (tofu/ansible) ──► streams logs/<name>.log
        ──► on success: Rancher reachable ──► client auto-connects ──► live views
   (quit the UI mid-run? job keeps going; relaunch reattaches via job state + log)
 ```
@@ -213,9 +212,6 @@ CREATE RANCHER / HARVESTER (day-0)
 - **ADR-2 — Durable job state for long-running creates.** The one thing a viewer-process can't
   get from Rancher is "my deploy keeps running after I quit." Solve it with on-disk job records
   + detached workers + logs, not a daemon.
-- **ADR-3 — One app, isolated Harvester.** Harvester's UI is built on the same Steve/dashboard
-  stack, so the live engine is reusable. Keep `internal/harvester` quarantined; a second
-  entrypoint later is a packaging choice, not a rewrite.
 - **ADR-4 — `internal/rancher` is a library.** Keeping the client free of TUI concerns is what
   preserves the option to wrap it in a daemon/web UI if ADR-1 is ever revisited.
 - **ADR-5 — Schema-driven, server-side list ops.** Columns/verbs/actions come from `/schemas`
@@ -228,7 +224,6 @@ CREATE RANCHER / HARVESTER (day-0)
 |---|---|---|
 | `internal/rancher/` | Client façade: Steve `/v1`, Norman `/v3`, proxy, transport, schema registry | planned |
 | `internal/rancher/watch/` | `/v1/subscribe` → in-mem store → `tea.Msg` (the live engine) | planned |
-| `internal/harvester/` | Harvester create-only domain (isolated) | planned (logic exists under providers/orchestrators) |
 | `internal/tui/views/` (extend) | Live table widget, YAML-edit bridge, detail/log views | extend |
 | `internal/tui/keymap/` (extend) | Command palette / `:` jump / `/` search driving the client | extend |
 | `internal/workflow/` (extend) | Durable job state + detached workers | extend |
@@ -254,13 +249,11 @@ internal/
 │   └── renderer.go   # Render, RenderString, RenderWithFuncs
 ├── orchestrators/
 │   ├── rke2/         # RKE2 orchestrator + Ansible templates
-│   ├── k3s/          # K3s orchestrator + Ansible templates
-│   └── harvester/    # Harvester orchestrator (scaffold: config/validation only)
+│   └── k3s/          # K3s orchestrator + Ansible templates
 ├── providers/
-│   ├── aws/          # AWS provider + Terraform templates
-│   │   ├── config.go # AWSConfig with FromMap (handles int/float64)
-│   │   └── provider.go # GenerateInfrastructure, GetOutputs
-│   └── vagrant/      # Vagrant/libvirt local provider (scaffold)
+│   └── aws/          # AWS provider + Terraform templates
+│       ├── config.go # AWSConfig with FromMap (handles int/float64)
+│       └── provider.go # GenerateInfrastructure, GetOutputs
 ├── tui/              # Terminal UI (Bubbletea)
 │   ├── root.go       # State machine, layout manager
 │   ├── header.go     # Header bar
