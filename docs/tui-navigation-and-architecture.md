@@ -127,10 +127,9 @@ in `Data` tells `StateCreateForm` to open prefilled-for-edit
 Covered in §1 — the key idea is a flat `focusIndex` over
 `[fields…][Apply][Apply&Save][Save]`, with `updateFocus()` lighting up the
 focused widget, and the `*VisibleFieldOrApply` helpers skipping hidden fields.
-Fields hide/show depending on provider — AWS vs libvirt vs Docker — via
+Fields hide/show depending on install method — AWS vs Docker — via
 `syncProviderVisibility`, `syncInstallMethodVisibility`, etc. "Hidden field"
-matters because the AWS form and the Harvester/libvirt form are *the same model*
-with different fields shown.
+matters because the AWS and Docker forms are *the same model* with different fields shown.
 
 ### 2d. The deploy pipeline: TUI → background goroutine → workflow → provider/orchestrator
 
@@ -156,15 +155,15 @@ progress shows up without the deploy goroutine ever touching the UI.
       ▼
  runner.RunWithBuildDir(ctx, buildDir):
       ├─ Provider.Validate(cfg)                 ┐
-      ├─ Provider generates Terraform, tofu apply, reads EC2 outputs   │ internal/providers/aws (libvirt, …)
-      ├─ Orchestrator generates Ansible inventory+playbooks, runs them │ internal/orchestrators/rke2 (k3s, harvester)
+      ├─ Provider generates Terraform, tofu apply, reads EC2 outputs   │ internal/providers/aws (…)
+      ├─ Orchestrator generates Ansible inventory+playbooks, runs them │ internal/orchestrators/rke2 (k3s, docker)
       └─ returns ctx.Err() if cancelled, else nil                      ┘
 ```
 
 Two decoupled registries make providers and orchestrators pluggable
 (`internal/core/interfaces.go` + registry): the config says `provider: aws` /
 `kubernetes.distribution: rke2`, and the runner looks each up by string. That's
-why adding Harvester/libvirt is "register a new implementation," not "edit the
+why adding a provider or orchestrator is "register a new implementation," not "edit the
 runner."
 
 `opManager` (`deploymanager.go`) is the concurrency guard — one operation per
@@ -203,7 +202,7 @@ clones the config with an auto-unique name (`savedclusterslist.go:224`).
           config / saved / creds ◄──►  deployCluster ─► opManager guard ─► workflow.ModularRunner
                  ▲                                                          │     │
                  │ cluster list polls config.yaml every 1s                  ▼     ▼
-                 └─────────────────────────────────────────────  Provider (aws/libvirt)   Orchestrator (rke2/k3s/harvester)
+                 └─────────────────────────────────────────────  Provider (aws)   Orchestrator (rke2/k3s/docker)
                                                                 tofu apply + outputs      Ansible inventory + playbooks
                                                                      └──── looked up by string from core.GlobalRegistry ────┘
 ```

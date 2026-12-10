@@ -55,11 +55,9 @@ type Orchestrator interface {
 // ProviderWithCustomApply is an optional interface a Provider can implement when
 // the standard "init + apply + getOutputs + ansible" pipeline does not fit.
 //
-// The Vagrant/Harvester flow is the first user: it boots a PXE server VM,
-// configures it via Ansible, then boots PXE nodes that self-install Harvester —
-// a two-phase flow that cannot be expressed as a single `tofu apply`. When a
-// provider implements this interface, the workflow runner delegates the apply
-// phase to CustomApply instead of running the OpenTofu steps.
+// Use it for flows that cannot be expressed as a single `tofu apply`, such as a
+// two-phase boot. When a provider implements it, the workflow runner delegates
+// the apply phase to CustomApply instead of running the OpenTofu steps.
 type ProviderWithCustomApply interface {
 	Provider
 
