@@ -1,6 +1,18 @@
 # Feature: rancher-tui as a Live Control Plane UI for Rancher (k9s/neovim-class)
 
-**Status:** Proposed (vision + feature catalog). Not implemented.
+**Status:** Vision + feature catalog. Implementation in progress.
+
+> **⚠️ Implementation note (read first):** this document is the north-star vision.
+> The parts below that describe a hand-written client layer over Steve `/v1` /
+> Norman `/v3` (an HTTP client, a websocket watch cache, a session package) are
+> **superseded by the chosen approach: rancher-tui drives [`rancher-cli`](https://github.com/rancher/rancher-cli)
+> (the AI-native Rancher CLI) as a subprocess** — one `cli.rancher.io/v1` JSON
+> envelope per call, typed exit codes, server-side dry-run/apply. rancher-cli
+> already speaks Steve, Norman and the cluster proxy behind one façade, so we
+> parse its output instead of reimplementing those APIs. The feature *catalog*
+> here still holds; only the transport changes. See
+> **`feats/7-rancher-cli-integration.md`** for the real architecture and build
+> order, and `LEARN/rancher-cli.md` / `LEARN/rancher-auth.md` for the background.
 
 ## Thesis
 
@@ -52,9 +64,9 @@ feature set.
 
 | Layer | Role | New? |
 |---|---|---|
-| `internal/rancher/` | Typed client for Rancher APIs (auth, Steve `/v1`, Norman `/v3`, cluster proxy) | **New** |
-| `internal/rancher/watch/` | Watch/informer cache — subscribe once, render from memory (k9s feel) | **New** |
-| `internal/rancher/session/` | Server profiles, tokens, kubeconfig, context switching | **New** |
+| `internal/rancher/` | **rancher-cli runner** (subprocess + `cli.rancher.io/v1` envelope + exit codes + per-call server selection + headless connect) — *not* a hand-written API client | **Done** |
+| ~~`internal/rancher/watch/`~~ | Superseded: in-memory store fed by `rancher get -o json` (Steve `/v1/subscribe` is a later optimization, driven through the CLI or directly) | — |
+| ~~`internal/rancher/session/`~~ | Superseded: rancher-cli owns profiles/tokens/credential store; the TUI selects a profile per call | — |
 | `internal/tui/views/*` | Live resource views (clusters, workloads, nodes, apps, Fleet…) | Extend |
 | `internal/tui/keymap/` | Already exists — becomes the universal command router | Extend |
 | providers/orchestrators/generator/workflow | **Day-0 bootstrap** (create a Rancher / import infra) | Keep |
