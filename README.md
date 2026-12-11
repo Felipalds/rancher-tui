@@ -23,6 +23,7 @@ rancher-tui **creates** Kubernetes clusters (RKE2/K3s) with Rancher on AWS EC2 (
 - [Ansible](https://www.ansible.com/) - `ansible-playbook` command in PATH
 - Go 1.24.9+
 - AWS Account with appropriate permissions
+- [Rancher CLI](https://github.com/rancher/rancher-cli) - for live cluster management (found on `PATH`, or a pinned copy under `~/.local/share/rancher-tui/bin`)
 
 ### AWS Requirements
 - Valid AWS access key and secret key
@@ -192,21 +193,10 @@ When **standard Rancher** (default):
 
 ## Roadmap
 
-rancher-tui is evolving from a RKE2/K3s + Rancher deployer into **the live TUI client for
-Rancher**. The work is phased:
-
-- **Phase 1 (done):** rebrand to rancher-tui, Astronvim-style dashboard home screen,
-  nvim-style keybinding/command engine.
-- **Live-client milestones (next):** a Rancher client (`internal/rancher/`) with
-  **live, sortable, filterable, watch-backed** resource views and **YAML editing in neovim**;
-  create & manage Rancher; connect to an existing Rancher;
-  then Kubernetes actions, Rancher management (clusters/projects/users/RBAC/settings), and
-  apps/Fleet. Auth/session/multi-server is **deferred**.
-
-See [`feats/6-rancher-control-plane-tui.md`](feats/6-rancher-control-plane-tui.md) for the
-vision, [`feats/rancher-features-todo.md`](feats/rancher-features-todo.md) for the prioritized
-build order, [`LEARN/`](LEARN/) for the Steve/Norman API background, and
-[`feats/rancher-tui-transformation.md`](feats/rancher-tui-transformation.md) for the earlier plan.
+rancher-tui creates RKE2/K3s + Rancher clusters and manages them live through the Rancher
+CLI. Next up: deeper management — browse and act on workloads (create/edit/delete/scale,
+apply manifests), logs and exec, and the Rancher-specific objects (projects, users/RBAC,
+apps, Fleet). See [`feats/`](feats/) for the detailed plan.
 
 ## Documentation
 
