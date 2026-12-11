@@ -1,20 +1,20 @@
 # rancher-tui
 
-A keyboard-first terminal UI for the Rancher product family — think k9s + neovim, for Rancher.
+A keyboard-first terminal UI for Rancher, in the style of k9s and neovim.
 
-rancher-tui **creates** Kubernetes clusters (RKE2/K3s) with Rancher on AWS EC2 (via OpenTofu + Ansible), and then lets you **view and manage** those Ranchers live — the clusters they run and the downstream clusters they manage — using the Rancher CLI under the hood. The whole thing is a fast, mouse-optional Bubbletea TUI with an AstroNvim-style dashboard and nvim-style keys.
+rancher-tui creates Kubernetes clusters (RKE2/K3s) with Rancher on AWS EC2, using OpenTofu and Ansible, then lets you view and manage those Ranchers live: the clusters they run and the downstream clusters they manage, using the Rancher CLI. It is a Bubbletea TUI with an AstroNvim-style dashboard and nvim-style keys.
 
 ## Features
 
-- **Create clusters** — a guided form provisions RKE2 or K3s with Rancher (standard or Prime) on AWS EC2, multi-node, with live deployment logs.
-- **Profiles** — save and reuse infrastructure settings (region, subnet, security group, AMI, instance type, SSH key) so the next cluster is one step away.
-- **Saved clusters & quick start** — save a cluster definition and re-launch it later in a single action.
-- **Cluster management (live)** — connect to a cluster's Rancher and browse it and the downstream clusters it manages, powered by the Rancher CLI.
-- **Authentication** — connect to a Rancher the tool created **headlessly** (no web UI) using the stored bootstrap credential; multiple Rancher servers are first-class, and tokens live in the OS keychain.
-- **Credentials** — store and reuse AWS access keys.
-- **Astronvim-style dashboard & nvim keybindings** — leader key (space), `j/k`, `gg/G`, `:` command / `/` search, which-key popup.
-- **RKE2 & K3s** — production-grade RKE2 or lightweight K3s.
-- **Infrastructure cleanup** — delete a cluster with full `tofu destroy` and config removal.
+- **Create clusters**: a guided form provisions RKE2 or K3s with Rancher (standard or Prime) on AWS EC2, multi-node, with live deployment logs.
+- **Profiles**: save and reuse infrastructure settings (region, subnet, security group, AMI, instance type, SSH key) so the next cluster is one step away.
+- **Saved clusters & quick start**: save a cluster definition and re-launch it later in a single action.
+- **Cluster management (live)**: connect to a cluster's Rancher and browse it and the downstream clusters it manages, using the Rancher CLI.
+- **Authentication**: connect to a Rancher the tool created without the web UI, using the stored bootstrap credential. Multiple Rancher servers are first-class, and tokens live in the OS keychain.
+- **Credentials**: store and reuse AWS access keys.
+- **Astronvim-style dashboard & nvim keybindings**: leader key (space), `j/k`, `gg/G`, `:` command and `/` search, which-key popup.
+- **RKE2 & K3s**: production-grade RKE2 or lightweight K3s.
+- **Infrastructure cleanup**: delete a cluster with full `tofu destroy` and config removal.
 
 ## Prerequisites
 
@@ -194,7 +194,7 @@ When **standard Rancher** (default):
 ## Roadmap
 
 rancher-tui creates RKE2/K3s + Rancher clusters and manages them live through the Rancher
-CLI. Next up: deeper management — browse and act on workloads (create/edit/delete/scale,
+CLI. Next up: deeper management. Browse and act on workloads (create/edit/delete/scale,
 apply manifests), logs and exec, and the Rancher-specific objects (projects, users/RBAC,
 apps, Fleet). See [`feats/`](feats/) for the detailed plan.
 
