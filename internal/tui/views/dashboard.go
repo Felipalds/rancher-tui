@@ -110,7 +110,6 @@ type dashMenu struct {
 func defaultDashItems() []dashItem {
 	return []dashItem{
 		{label: "Clusters", target: StateClusterList},
-		{label: "Ranchers", target: StateServersList},
 		{label: "Create Cluster", target: StateCreateForm},
 		{label: "Saved Clusters", target: StateSavedClustersList},
 		{label: "Credentials", target: StateCredentialsList},

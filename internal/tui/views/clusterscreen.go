@@ -4,44 +4,64 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
+	"github.com/Felipalds/rancher-tui/internal/config"
 	"github.com/Felipalds/rancher-tui/internal/rancher"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
 
-// clusterSummary is the handful of fields the detail header shows, read from
-// `get cluster local`.
-type clusterSummary struct {
-	ID          string
-	DisplayName string
-	Version     string
-	Ready       string
+// wrapNext / wrapPrev move a cursor over a list of length n with wrap-around.
+func wrapNext(i, n int) int {
+	if n <= 0 {
+		return 0
+	}
+	return (i + 1) % n
 }
 
-// podRow is one row of the cattle-system pods table.
-type podRow struct {
-	Name  string
-	Ready string
-	Phase string
+func wrapPrev(i, n int) int {
+	if n <= 0 {
+		return 0
+	}
+	return (i - 1 + n) % n
 }
 
-// clusterDetailLoadedMsg carries the loaded cluster summary and pods.
+// clusterInfo is the summary shown for the selected (deployer) cluster.
+type clusterInfo struct {
+	Name            string
+	URL             string
+	Status          string
+	Distro          string
+	Nodes           int
+	RancherDeployed bool
+}
+
+// downstreamRow is one cluster managed by this cluster's Rancher.
+type downstreamRow struct {
+	Name    string
+	Ready   string
+	Version string
+}
+
+// clusterDetailLoadedMsg carries the loaded info and downstream clusters.
 type clusterDetailLoadedMsg struct {
-	summary clusterSummary
-	pods    []podRow
-	err     error
+	info       clusterInfo
+	downstream []downstreamRow
+	note       string
+	err        error
 }
 
-// ClusterDetailModel is the k9s/neovim-style screen for a Rancher's local
-// (management) cluster: a summary plus the cattle-system pods. Logs/shell/
-// port-forward (keys l/s/f) and the full kind browser are reserved for #43/#44.
+// ClusterDetailModel is the per-cluster screen reached by pressing Enter on the
+// Clusters list. It connects to that cluster's Rancher (headlessly, via the
+// bootstrap password) and shows the cluster info plus the downstream clusters
+// the Rancher manages.
 type ClusterDetailModel struct {
 	width, height int
 	client        *rancher.Client
-	server        string
-	summary       clusterSummary
-	pods          []podRow
+	cluster       string
+	info          clusterInfo
+	downstream    []downstreamRow
 	cursor        int
 	status        string
 	loaded        bool
@@ -53,11 +73,11 @@ func NewClusterDetailModel() ClusterDetailModel {
 	return ClusterDetailModel{width: 80, height: 24, client: c}
 }
 
-// SetServer points the screen at a Rancher and clears prior state.
-func (m *ClusterDetailModel) SetServer(server string) {
-	m.server = server
-	m.summary = clusterSummary{}
-	m.pods = nil
+// SetCluster points the screen at a deployer cluster and clears prior state.
+func (m *ClusterDetailModel) SetCluster(name string) {
+	m.cluster = name
+	m.info = clusterInfo{}
+	m.downstream = nil
 	m.cursor = 0
 	m.status = ""
 	m.loaded = false
@@ -69,72 +89,127 @@ func (m *ClusterDetailModel) SetSize(width, height int) {
 	m.height = height
 }
 
-// Init loads the local cluster summary and cattle-system pods.
+// Init loads the cluster info and its downstream clusters.
 func (m ClusterDetailModel) Init() tea.Cmd { return m.loadCmd() }
 
 func (m ClusterDetailModel) loadCmd() tea.Cmd {
 	client := m.client
-	server := m.server
+	name := m.cluster
 	return func() tea.Msg {
-		if client == nil || server == "" {
-			return clusterDetailLoadedMsg{err: fmt.Errorf("no active Rancher")}
+		cfg, _ := config.LoadClustersConfig("config.yaml")
+		var cc *config.ClusterConfig
+		if cfg != nil {
+			cc = cfg.Clusters[name]
 		}
-		var sum clusterSummary
-		env, err := client.Get(context.Background(), rancher.Target{Server: server}, "cluster", "local")
+		if cc == nil {
+			return clusterDetailLoadedMsg{err: fmt.Errorf("cluster %q not found in config", name)}
+		}
+		info := clusterInfo{
+			Name:            name,
+			URL:             cc.RancherURL,
+			Status:          cc.Status,
+			Distro:          cc.Kubernetes.Distribution,
+			Nodes:           len(cc.InstanceIPs),
+			RancherDeployed: cc.Rancher.Deploy,
+		}
+		if client == nil {
+			return clusterDetailLoadedMsg{info: info, note: "rancher-cli not available"}
+		}
+		if !cc.Rancher.Deploy || cc.RancherURL == "" {
+			return clusterDetailLoadedMsg{info: info, note: "Rancher is not deployed on this cluster"}
+		}
+
+		// Ensure we are connected to this cluster's Rancher (headless bootstrap).
+		if !serverExists(client, name) {
+			if cc.Rancher.BootstrapPassword == "" {
+				return clusterDetailLoadedMsg{info: info, note: "no bootstrap password stored — cannot auto-connect"}
+			}
+			token, err := rancher.HeadlessToken(context.Background(), rancher.ConnectOptions{
+				URL:      cc.RancherURL,
+				Username: "admin",
+				Password: cc.Rancher.BootstrapPassword,
+				Insecure: true,
+			})
+			if err != nil {
+				return clusterDetailLoadedMsg{info: info, err: fmt.Errorf("connect: %w", err)}
+			}
+			if err := client.AddServer(context.Background(), name, cc.RancherURL,
+				strings.NewReader(token), tlsAddOptions(cc.RancherURL, true)); err != nil {
+				return clusterDetailLoadedMsg{info: info, err: fmt.Errorf("register: %w", err)}
+			}
+		}
+
+		env, err := client.Get(context.Background(), rancher.Target{Server: name}, "clusters")
+		var downstream []downstreamRow
 		if err == nil {
-			sum = parseClusterSummary(env.Data)
+			downstream = parseDownstream(env.Data)
 		}
-		var pods []podRow
-		penv, perr := client.Get(context.Background(),
-			rancher.Target{Server: server, Cluster: "local", Namespace: "cattle-system"}, "pods")
-		if perr == nil {
-			pods = parsePods(penv.Data)
-		}
-		if err == nil {
-			err = perr
-		}
-		return clusterDetailLoadedMsg{summary: sum, pods: pods, err: err}
+		return clusterDetailLoadedMsg{info: info, downstream: downstream, err: err}
 	}
 }
 
-// Update handles load results, navigation, refresh and the reserved action keys.
+// serverExists reports whether a Rancher with this name is already configured.
+func serverExists(client *rancher.Client, name string) bool {
+	servers, err := client.ListServers(context.Background())
+	if err != nil {
+		return false
+	}
+	for _, s := range servers {
+		if s.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// tlsAddOptions fetches the server CA for a self-signed Rancher so later API
+// calls verify TLS; falls back to --no-verify when none is served.
+func tlsAddOptions(url string, insecure bool) rancher.AddOptions {
+	if !insecure {
+		return rancher.AddOptions{}
+	}
+	if ca, err := rancher.FetchCACert(context.Background(), url, true); err == nil && ca != "" {
+		return rancher.AddOptions{CACert: ca}
+	}
+	return rancher.AddOptions{NoVerify: true}
+}
+
+// Update handles load results, navigation and refresh.
 func (m ClusterDetailModel) Update(msg tea.Msg) (ClusterDetailModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case clusterDetailLoadedMsg:
 		m.loaded = true
-		m.summary = msg.summary
-		m.pods = msg.pods
-		if m.cursor >= len(m.pods) {
+		m.info = msg.info
+		m.downstream = msg.downstream
+		if m.cursor >= len(m.downstream) {
 			m.cursor = 0
 		}
-		if msg.err != nil {
-			m.status = "load: " + msg.err.Error()
+		switch {
+		case msg.err != nil:
+			m.status = msg.err.Error()
+		case msg.note != "":
+			m.status = msg.note
+		default:
+			m.status = ""
 		}
 		return m, nil
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "j", "down":
-			m.cursor = wrapNext(m.cursor, len(m.pods))
+			m.cursor = wrapNext(m.cursor, len(m.downstream))
 		case "k", "up":
-			m.cursor = wrapPrev(m.cursor, len(m.pods))
+			m.cursor = wrapPrev(m.cursor, len(m.downstream))
 		case "r":
-			m.status = ""
+			m.status = "refreshing…"
 			return m, m.loadCmd()
-		case "l":
-			m.status = "pod logs — coming soon (#43)"
-		case "s":
-			m.status = "shell/exec — coming soon (#44)"
-		case "f":
-			m.status = "port-forward — coming soon (#44)"
 		}
 	}
 	return m, nil
 }
 
-// parseClusterSummary reads the summary from a `get cluster local` payload, which
-// may be the object or a single-item list.
-func parseClusterSummary(data json.RawMessage) clusterSummary {
-	type k8sCluster struct {
+// parseDownstream reads the clusters a Rancher manages from `get clusters`.
+func parseDownstream(data json.RawMessage) []downstreamRow {
+	var items []struct {
 		Metadata struct {
 			Name string `json:"name"`
 		} `json:"metadata"`
@@ -151,63 +226,30 @@ func parseClusterSummary(data json.RawMessage) clusterSummary {
 			} `json:"conditions"`
 		} `json:"status"`
 	}
-	toSummary := func(c k8sCluster) clusterSummary {
-		s := clusterSummary{ID: c.Metadata.Name, DisplayName: c.Spec.DisplayName, Version: c.Status.Version.GitVersion}
-		for _, cond := range c.Status.Conditions {
-			if cond.Type == "Ready" {
-				s.Ready = cond.Status
-			}
-		}
-		return s
-	}
-	var obj k8sCluster
-	if err := json.Unmarshal(data, &obj); err == nil && obj.Metadata.Name != "" {
-		return toSummary(obj)
-	}
-	var arr []k8sCluster
-	if err := json.Unmarshal(data, &arr); err == nil && len(arr) > 0 {
-		return toSummary(arr[0])
-	}
-	return clusterSummary{}
-}
-
-// parsePods reads the cattle-system pods list.
-func parsePods(data json.RawMessage) []podRow {
-	var items []struct {
-		Metadata struct {
-			Name string `json:"name"`
-		} `json:"metadata"`
-		Status struct {
-			Phase             string `json:"phase"`
-			ContainerStatuses []struct {
-				Ready bool `json:"ready"`
-			} `json:"containerStatuses"`
-		} `json:"status"`
-	}
 	if err := json.Unmarshal(data, &items); err != nil {
 		return nil
 	}
-	rows := make([]podRow, 0, len(items))
-	for _, p := range items {
-		ready := 0
-		for _, cs := range p.Status.ContainerStatuses {
-			if cs.Ready {
-				ready++
+	rows := make([]downstreamRow, 0, len(items))
+	for _, c := range items {
+		name := c.Spec.DisplayName
+		if name == "" {
+			name = c.Metadata.Name
+		}
+		ready := "-"
+		for _, cond := range c.Status.Conditions {
+			if cond.Type == "Ready" {
+				ready = cond.Status
 			}
 		}
-		rows = append(rows, podRow{
-			Name:  p.Metadata.Name,
-			Ready: fmt.Sprintf("%d/%d", ready, len(p.Status.ContainerStatuses)),
-			Phase: p.Status.Phase,
-		})
+		rows = append(rows, downstreamRow{Name: name, Ready: ready, Version: c.Status.Version.GitVersion})
 	}
 	return rows
 }
 
-// View renders the cluster detail screen.
+// View renders the cluster detail.
 func (m ClusterDetailModel) View() string {
 	title := lipgloss.NewStyle().Foreground(lipgloss.Color("33")).Bold(true).
-		Render(fmt.Sprintf("Rancher: %s  ›  cluster: local", m.server))
+		Render("Cluster: " + m.cluster)
 
 	var b []string
 	b = append(b, title, "")
@@ -219,23 +261,23 @@ func (m ClusterDetailModel) View() string {
 
 	label := lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 	val := lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
-	summary := lipgloss.JoinVertical(lipgloss.Left,
-		label.Render("display name  ")+val.Render(orDash(m.summary.DisplayName)),
-		label.Render("k8s version   ")+val.Render(orDash(m.summary.Version)),
-		label.Render("ready         ")+val.Render(orDash(m.summary.Ready)),
+	b = append(b,
+		label.Render("rancher url   ")+val.Render(orDash(m.info.URL)),
+		label.Render("status        ")+val.Render(orDash(m.info.Status)),
+		label.Render("distribution  ")+val.Render(orDash(m.info.Distro)),
+		label.Render("nodes         ")+val.Render(fmt.Sprintf("%d", m.info.Nodes)),
+		"",
 	)
-	b = append(b, summary, "")
 
 	b = append(b, lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Bold(true).
-		Render(fmt.Sprintf("Pods — cattle-system (%d)", len(m.pods))))
-
-	if len(m.pods) == 0 {
+		Render(fmt.Sprintf("Downstream clusters (%d)", len(m.downstream))))
+	if len(m.downstream) == 0 {
 		b = append(b, lipgloss.NewStyle().Faint(true).Render("  (none)"))
 	}
 	rowStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
 	selStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("236")).Background(lipgloss.Color("86")).Bold(true)
-	for i, p := range m.pods {
-		line := fmt.Sprintf("%-40s %-6s %s", p.Name, p.Ready, p.Phase)
+	for i, d := range m.downstream {
+		line := fmt.Sprintf("%-32s %-6s %s", d.Name, d.Ready, d.Version)
 		if i == m.cursor {
 			b = append(b, selStyle.Render("▶ "+line))
 		} else {
@@ -246,8 +288,7 @@ func (m ClusterDetailModel) View() string {
 	if m.status != "" {
 		b = append(b, "", lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Render(m.status))
 	}
-	b = append(b, "", lipgloss.NewStyle().Faint(true).
-		Render("j/k move · r refresh · l logs (soon) · s shell (soon) · f port-forward (soon) · esc back"))
+	b = append(b, "", lipgloss.NewStyle().Faint(true).Render("j/k move · r refresh · esc back"))
 
 	return lipgloss.NewStyle().Width(m.width).Height(m.height).Render(lipgloss.JoinVertical(lipgloss.Left, b...))
 }

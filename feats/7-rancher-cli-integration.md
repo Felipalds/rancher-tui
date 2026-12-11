@@ -99,29 +99,22 @@ localized swap** (see [[rancher-cli-pin-beta2]]).
   - Read clusters of the active Rancher: `rancher get clusters -o json`.
   - Surface `NOT_LOGGED_IN`(3)/`AUTH`(3)/`TLS_TRUST`(10) as actionable TUI states
     (show the structured hint). Support `--cacert` for private CAs.
-- **UI & navigation (part of this feature):**
-  - **Login UI:** the add-Rancher modal above (masked token), plus a
-    connected-Ranchers view driven by `config list-servers`.
-  - **Unified listing (decided):** the cluster listing shows **both** the
-    deployer's own clusters (from `config.yaml`) **and** connected Ranchers
-    (servers) with their downstream clusters (`get clusters` against each). Enter on
-    any entry opens the detail screen appropriate to its kind.
-  - **New cluster-detail screen (targets the Rancher's `local`/main cluster):**
-    pressing **Enter** on a connected Rancher no longer opens the log pager — it
-    opens a **new k9s/neovim-style detail screen** for that Rancher's **local
-    (management) cluster**, not a downstream. In this feature the screen is the
-    **frame + nvim-style navigation + basic data**: `inspect cluster local`
-    (identity, state, nodes) **plus a basic pods list of `cattle-system`**
-    (`get pods --cluster local --namespace cattle-system`). The full browse of
-    every kind + CRUD is **#43**; interactive shell/exec is **#44**; the generic
-    live-table engine is SF-4 (#41).
-  - **Terminal panes (concept):** terminals are on-demand panes (overlay/split),
-    not fixed. `<leader>t` opens the existing deploy/ops log pager (below). Reserve
-    `l` (pod/container logs), `s` (shell/exec — #44), `f` (port-forward) in the
-    which-key tree as "coming soon"; do not implement them here.
-  - **Rebind the log pager:** the action Enter does today (open the streaming
-    deploy/ops log pager) moves to **`<leader>t`** (leader = space), discoverable in
-    the which-key tree. Reuse `internal/tui/keymap/`.
+- **UI & navigation (part of this feature) — ONE Clusters screen (revised):**
+  There is no separate "Ranchers" screen. The existing **Clusters** list is the
+  single entry point.
+  - **Enter on a cluster → cluster-detail screen.** The detail **auto-connects**
+    to that cluster's Rancher **headlessly** using the stored `rancher_url` +
+    `bootstrap_password` (admin local login → mint API key → register as a profile
+    named after the cluster; CA fetched from `/cacerts` for self-signed), then
+    shows **cluster info + the downstream clusters** that Rancher manages
+    (`get clusters`). No web UI, no prompt. If Rancher isn't deployed / no
+    bootstrap password, it shows an informative note (info only).
+  - Full browse of every kind + CRUD is **#43**; interactive shell/exec is **#44**;
+    the generic live-table engine is SF-4 (#41); the manual connect modal
+    (external Ranchers, token/OIDC) folds into **#46** / future.
+  - **Log pager ("terminal") moved off Enter** to **`t`** and global **`<leader>t`**
+    in the Clusters list (Enter now drills into the detail). Reuse
+    `internal/tui/keymap/`.
 - **Credential/config ownership (decided):** isolated `RANCHER_CLI_CONFIG_DIR`
   owned by rancher-tui + OS keychain. Never write Rancher tokens into the
   project's own YAMLs; never log tokens (zap must redact).
