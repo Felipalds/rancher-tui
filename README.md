@@ -8,10 +8,9 @@ Automated deployment tool for Kubernetes clusters (RKE2/K3s) with Rancher on AWS
 > Instead of hand-writing an API client, it **drives [`rancher-cli`](https://github.com/rancher/rancher-cli)**
 > (the AI-native Rancher CLI) as a subprocess — one structured JSON envelope per call, typed
 > exit codes, and a server-side dry-run before every change — which already speaks Steve
-> (`/v1`) and Norman (`/v3`) behind one façade. The flow is a single **Clusters** screen:
-> press **Enter** on a cluster and it connects to that cluster's Rancher **headlessly** (using
-> the stored bootstrap password — no web UI) and shows the cluster info plus the downstream
-> clusters it manages. Multiple Rancher servers are first-class. See
+> (`/v1`) and Norman (`/v3`) behind one façade. It manages multiple Rancher servers, connects
+> to a Rancher it created **headlessly** (no web UI), and gives live views of clusters and
+> everything they manage. See
 > [`feats/6-rancher-control-plane-tui.md`](feats/6-rancher-control-plane-tui.md) for the vision,
 > [`feats/7-rancher-cli-integration.md`](feats/7-rancher-cli-integration.md) for the rancher-cli
 > integration plan, and [`LEARN/`](LEARN/) (`rancher-cli.md`, `rancher-auth.md`) for the background.
@@ -25,7 +24,7 @@ Automated deployment tool for Kubernetes clusters (RKE2/K3s) with Rancher on AWS
 - **RKE2 & K3s Support** - Choose between production-grade RKE2 or lightweight K3s
 - **Rancher Management** - Deploy Rancher (standard or Prime) with configurable bootstrap password
 - **Multi-Cluster Management** - Create, monitor, and delete clusters independently
-- **Live Rancher client (via rancher-cli)** - Enter a cluster to auto-connect to its Rancher (headless, using the bootstrap password) and view its info + downstream clusters; multi-Rancher, driven by the pinned `rancher-cli`
+- **Live Rancher client (via rancher-cli)** - Multi-Rancher, headless connect (no web UI) to Ranchers the tool created, and live views of clusters and what they manage; driven by the pinned `rancher-cli`
 - **Live Deployment Logs** - Real-time log viewer occupying 33% of the screen
 - **Credentials & Profiles** - Save and reuse AWS credentials and infrastructure profiles
 - **Infrastructure Cleanup** - Delete clusters with full `tofu destroy` and config removal
