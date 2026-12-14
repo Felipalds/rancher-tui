@@ -26,6 +26,7 @@ type Profile struct {
 	SSHKeyName        string `yaml:"ssh_key_name"`
 	SSHPrivateKeyPath string `yaml:"ssh_private_key_path"`
 	SSHUser           string `yaml:"ssh_user"`
+	CNI               string `yaml:"cni,omitempty"`
 }
 
 // LoadProfiles loads profiles from file

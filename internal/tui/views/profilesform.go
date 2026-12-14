@@ -297,13 +297,19 @@ func (m ProfilesFormModel) saveProfile() tea.Cmd {
 			return profileSavedMsg{err: fmt.Errorf("profile name is required")}
 		}
 
+		// Editing may rename the profile: its stored CNI lives under the original name.
+		lookupName := profile.Name
+		if m.editMode {
+			lookupName = m.profileName
+		}
+
 		// Load existing profiles
 		profiles, err := config.LoadProfiles("profiles.yaml")
 		if err != nil {
 			return profileSavedMsg{err: err}
 		}
 
-		// Add or update profile
+		preserveProfileCNI(profiles, lookupName, profile)
 		profiles.AddProfile(profile.Name, profile)
 
 		// Save to file
@@ -312,6 +318,14 @@ func (m ProfilesFormModel) saveProfile() tea.Cmd {
 		}
 
 		return profileSavedMsg{name: profile.Name}
+	}
+}
+
+// preserveProfileCNI keeps the CNI stored for an existing profile. The profile
+// editor has no CNI input, so saving an edit must not drop the choice.
+func preserveProfileCNI(profiles *config.ProfilesConfig, name string, p *config.Profile) {
+	if existing, err := profiles.GetProfile(name); err == nil {
+		p.CNI = existing.CNI
 	}
 }
 
