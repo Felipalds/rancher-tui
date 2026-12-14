@@ -4,7 +4,7 @@
 
 ## 1. Problem
 
-`internal/workflow/runner_new.go` (`RunWithBuildDir`) runs the deploy as one sequential
+`internal/workflow/runner.go` (`RunWithBuildDir`) runs the deploy as one sequential
 pipeline (generate tofu → init → apply → outputs → playbook → inventory → wait SSH → ansible).
 Any failure marks the cluster `failed`, and today the pipeline is only wired to the **create**
 flow — there is no way to re-run it for an existing cluster. The only recovery is delete +
@@ -171,7 +171,7 @@ with zero playbook changes.
 
 ## Related
 
-- Runner: `internal/workflow/runner_new.go` (`RunWithBuildDir`).
+- Runner: `internal/workflow/runner.go` (`RunWithBuildDir`).
 - Deploy entrypoint: `internal/tui/views/createform.go` (`deployCluster`).
 - Cluster config/persistence: `internal/config/clusters.go` (`ClusterConfig`).
 - Motivating failure: Rancher install admission-webhook race (fixed in the RKE2/K3s addons

@@ -93,7 +93,7 @@ Suggested pace: ~2 short sessions. Steps 1–4 = the "why/what" (big picture). S
   - `internal/tui/root.go` — the state machine the new views plug into.
   - `internal/tui/keymap/keymap.go` + `whichkey.go` — the engine that becomes the command router.
   - `internal/tui/views/dashboard.go` — the home screen style we extend.
-  - `internal/workflow/runner_new.go` — the deploy pipeline that becomes a durable job.
+  - `internal/workflow/runner.go` — the deploy pipeline that becomes a durable job.
   - `internal/core/interfaces.go` — the Provider/Orchestrator contracts (day-0 side).
   - After: you can point to where each planned package *attaches* to today's code.
   - Self-check: Where would `internal/rancher/` be called from? Which existing file already does

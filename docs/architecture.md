@@ -275,7 +275,7 @@ internal/
 │   └── templates/    # Ansible upgrade playbook + inventory
 ├── utils/            # Zap logger initialization
 └── workflow/         # Deployment orchestration
-    └── runner_new.go # ModularRunner (9-step deploy pipeline)
+    └── runner.go     # ModularRunner (9-step deploy pipeline)
 ```
 
 ## Interface Contracts

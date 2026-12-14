@@ -150,7 +150,7 @@ progress shows up without the deploy goroutine ever touching the UI.
       ▼
  preflight.StateLock(buildDir)  ─► refuse if OpenTofu already holds this cluster's state lock
       ▼
- workflow.NewModularRunner(cfg, GlobalRegistry)   [internal/workflow/runner_new.go]
+ workflow.NewModularRunner(cfg, GlobalRegistry)   [internal/workflow/runner.go]
       │
       ▼
  runner.RunWithBuildDir(ctx, buildDir):
