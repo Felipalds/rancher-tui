@@ -64,3 +64,26 @@ jobs:
 
       - name: Vulnerability check
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  deadcode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # Fail on any function unreachable from main OR from a test. Using -test as
+      # a root keeps pure-logic engines that are unit-tested ahead of being wired
+      # into the TUI (e.g. internal/tui/keymap) from being flagged as dead.
+      - name: Dead code
+        run: |
+          out="$(go run golang.org/x/tools/cmd/deadcode@latest -test ./...)"
+          if [ -n "$out" ]; then
+            echo "Unreachable code found — remove it or cover it:"
+            echo "$out"
+            exit 1
+          fi
