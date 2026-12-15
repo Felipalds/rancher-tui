@@ -9,10 +9,18 @@ import (
 	"time"
 )
 
+// commandWaitDelay bounds how long output collection waits after the command is
+// killed. A child process (for example a credential_process helper) can keep the
+// output pipe open after the CLI dies, which would otherwise block past the
+// deadline.
+const commandWaitDelay = 2 * time.Second
+
 // runCommand runs an external command and returns its combined output, so tests
 // can stub the AWS CLI call.
 var runCommand = func(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = commandWaitDelay
+	return cmd.CombinedOutput()
 }
 
 // sessionCheckTimeout bounds the STS call so a stuck credential refresh cannot

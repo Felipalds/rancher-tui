@@ -3,7 +3,9 @@ package preflight
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -65,4 +67,19 @@ func TestCheckProfileSessionHonoursCancellation(t *testing.T) {
 	err := CheckProfileSession(ctx, "dev")
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, context.Canceled)
+}
+
+func TestExecCommandBoundsWaitForChildPipes(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not available")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	_, err := runCommand(ctx, "sh", "-c", "sleep 10 & wait")
+	elapsed := time.Since(start)
+
+	assert.Error(t, err)
+	assert.Less(t, elapsed, 5*time.Second, "a child holding the output pipe must not block past the deadline")
 }

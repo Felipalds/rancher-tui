@@ -1,6 +1,8 @@
 package aws
 
 import (
+	"strings"
+
 	"github.com/Felipalds/rancher-tui/internal/core"
 )
 
@@ -25,6 +27,24 @@ type AWSConfig struct {
 	SSHKeyName     string
 	NodePrefix     string
 	InstanceCount  int
+}
+
+// profileEscaper turns a profile name into the body of an HCL quoted string,
+// including the template sequences HCL would otherwise interpolate.
+var profileEscaper = strings.NewReplacer(
+	`\`, `\\`,
+	`"`, `\"`,
+	"\n", `\n`,
+	"\r", `\r`,
+	"\t", `\t`,
+	"${", "$${",
+	"%{", "%%{",
+)
+
+// ProfileLiteral returns the profile as a quoted HCL string, so a name with
+// quotes, backslashes or template sequences cannot change the rendered config.
+func (c *AWSConfig) ProfileLiteral() string {
+	return `"` + profileEscaper.Replace(c.Profile) + `"`
 }
 
 // FromMap creates AWSConfig from a map
