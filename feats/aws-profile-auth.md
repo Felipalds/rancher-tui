@@ -30,6 +30,4 @@ The check runs in `deployCluster`, so both new deploys and saved-cluster deploys
 
 ## Pending
 
-- Verify a real SSO profile with an expired session, and a temporary-credential profile with an expired session token, to confirm the pre-check fails and the OpenTofu path is not reached.
-- The legacy CLI `create` command (`main.go` → `internal/tui/form.go` → `config.FromLegacyConfig`) still supports only access keys. See the `legacy-path-sso` issue draft.
-- No test covers the credentials form (`credentialsform.go`) or the create form changes.
+- The legacy CLI `create` command (`main.go` → `internal/tui/form.go` → `config.FromLegacyConfig`) still supports only access keys.
