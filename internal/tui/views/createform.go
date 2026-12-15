@@ -1652,8 +1652,9 @@ func deployCluster(name string, clusterConfig *config.ClusterConfig) {
 
 	// Fail fast when the AWS profile has no usable session, before OpenTofu starts.
 	if profile, _ := cfg.ProviderConfig["profile"].(string); profile != "" {
+		region, _ := cfg.ProviderConfig["region"].(string)
 		writeLog(fmt.Sprintf("Checking AWS session for profile %q...", profile))
-		if err := preflight.CheckProfileSession(ctx, profile); err != nil {
+		if err := preflight.CheckProfileSession(ctx, profile, region); err != nil {
 			if ctx.Err() != nil {
 				writeLog("Deployment aborted.")
 				updateClusterStatus(name, "aborted")

@@ -17,9 +17,12 @@ const commandWaitDelay = 2 * time.Second
 
 // runCommand runs an external command and returns its combined output, so tests
 // can stub the AWS CLI call.
-var runCommand = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+var runCommand = execCommand
+
+func execCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.WaitDelay = commandWaitDelay
+	configureProcessGroup(cmd)
 	return cmd.CombinedOutput()
 }
 
@@ -29,11 +32,12 @@ const sessionCheckTimeout = 30 * time.Second
 
 // CheckProfileSession asks STS who the AWS CLI profile is, which fails fast when
 // the profile's credentials are not usable. It works for any profile type, since
-// the CLI resolves the credentials itself. ctx is the deployment context: when it
+// the CLI resolves the credentials itself. region is the deployment region, so
+// the call goes to the same STS partition the provider uses. ctx is the deployment context: when it
 // is cancelled (abort or delete) the check stops at once and the returned error
 // wraps ctx.Err(). It returns nil when the AWS CLI is not installed: the check is
 // skipped, and the OpenTofu error reports it later.
-func CheckProfileSession(ctx context.Context, profile string) error {
+func CheckProfileSession(ctx context.Context, profile, region string) error {
 	if _, err := lookPath("aws"); err != nil {
 		return nil
 	}
@@ -41,7 +45,11 @@ func CheckProfileSession(ctx context.Context, profile string) error {
 	ctx, cancel := context.WithTimeout(ctx, sessionCheckTimeout)
 	defer cancel()
 
-	out, err := runCommand(ctx, "aws", "sts", "get-caller-identity", "--profile", profile)
+	args := []string{"sts", "get-caller-identity", "--profile", profile}
+	if region != "" {
+		args = append(args, "--region", region)
+	}
+	out, err := runCommand(ctx, "aws", args...)
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return fmt.Errorf("AWS profile %q check stopped: %w", profile, ctx.Err())
 	}
