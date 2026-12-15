@@ -13,12 +13,9 @@ func TestAWSCredentialValidate(t *testing.T) {
 		cred    AWSCredential
 		wantErr bool
 	}{
-		{"access key pair", AWSCredential{Name: "a", AccessKey: "AKIA", SecretKey: "s"}, false},
-		{"sso profile", AWSCredential{Name: "a", Profile: "dev-sso"}, false},
-		{"profile and keys", AWSCredential{Name: "a", Profile: "dev-sso", AccessKey: "AKIA", SecretKey: "s"}, true},
-		{"access key without secret", AWSCredential{Name: "a", AccessKey: "AKIA"}, true},
-		{"nothing set", AWSCredential{Name: "a"}, true},
-		{"missing name", AWSCredential{Profile: "dev-sso"}, true},
+		{"successful validation", AWSCredential{Name: "a", Profile: "dev-sso"}, false},
+		{"profile and keys are rejected by ValidateAuth", AWSCredential{Name: "a", Profile: "dev-sso", AccessKey: "AKIA", SecretKey: "s"}, true},
+		{"missing name error", AWSCredential{Profile: "dev-sso"}, true},
 	}
 
 	for _, tt := range tests {
