@@ -9,7 +9,7 @@ Upstream issue: `Felipalds/rancher-saddle#2` — "Add support to user change the
 - RKE2 clusters can choose their CNI plugin at install time: `canal` (default), `calico`, `cilium`, `flannel`.
 - The choice is stored as `kubernetes.config.cni` in `config.yaml` and as `CNI` in `profiles.yaml`.
 - RKE2 does not support changing the CNI on a running cluster, so the option is only offered for new clusters.
-- K3s, Harvester and the Docker install method do not get the field.
+- K3s and the Docker install method do not get the field.
 
 ## Where it lives
 

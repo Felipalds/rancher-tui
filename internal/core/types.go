@@ -12,19 +12,17 @@ const (
 	ProviderAzure   ProviderType = "azure"
 	ProviderGCP     ProviderType = "gcp"
 	ProviderVSphere ProviderType = "vsphere"
-	ProviderLibvirt ProviderType = "libvirt"
 )
 
 // OrchestratorType represents the Kubernetes distribution type
 type OrchestratorType string
 
 const (
-	OrchestratorRKE2      OrchestratorType = "rke2"
-	OrchestratorK3s       OrchestratorType = "k3s"
-	OrchestratorDocker    OrchestratorType = "docker"
-	OrchestratorMinikube  OrchestratorType = "minikube"
-	OrchestratorKubeadm   OrchestratorType = "kubeadm"
-	OrchestratorHarvester OrchestratorType = "harvester"
+	OrchestratorRKE2     OrchestratorType = "rke2"
+	OrchestratorK3s      OrchestratorType = "k3s"
+	OrchestratorDocker   OrchestratorType = "docker"
+	OrchestratorMinikube OrchestratorType = "minikube"
+	OrchestratorKubeadm  OrchestratorType = "kubeadm"
 )
 
 // FormField represents a configuration field for TUI forms

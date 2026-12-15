@@ -309,13 +309,12 @@ func TestLoadClustersConfig_NonexistentFile(t *testing.T) {
 
 func TestVersionKeyFor(t *testing.T) {
 	cases := map[string]string{
-		"rke2":      "rke2_version",
-		"RKE2":      "rke2_version",
-		"k3s":       "k3s_version",
-		"K3s":       "k3s_version",
-		"harvester": "harvester_version",
-		"docker":    "version",
-		"":          "version",
+		"rke2":   "rke2_version",
+		"RKE2":   "rke2_version",
+		"k3s":    "k3s_version",
+		"K3s":    "k3s_version",
+		"docker": "version",
+		"":       "version",
 	}
 
 	for distribution, want := range cases {

@@ -4,7 +4,7 @@
 
 ## 1. Problem
 
-`internal/workflow/runner_new.go` (`RunWithBuildDir`) runs the deploy as one sequential
+`internal/workflow/runner.go` (`RunWithBuildDir`) runs the deploy as one sequential
 pipeline (generate tofu → init → apply → outputs → playbook → inventory → wait SSH → ansible).
 Any failure marks the cluster `failed`, and today the pipeline is only wired to the **create**
 flow — there is no way to re-run it for an existing cluster. The only recovery is delete +
@@ -38,7 +38,6 @@ because `tofu apply` is self-correcting and Ansible is idempotent.
 - One-key **retry** in the TUI, defaulting to resume, with an explicit "restart" escape hatch.
 
 **Non-goals (for now)**
-- Resuming the libvirt/Harvester `runCustomApply` path (coarse retry only).
 - Rollback / undo of partial work.
 - Concurrent deploys of the same cluster (guarded, not supported).
 
@@ -160,7 +159,6 @@ with zero playbook changes.
 - Per-phase input **hashing** → drift-aware resume + safe `tofu apply` skip.
 - Ansible `k8s`/`rancher` **tags** + sub-markers → Rancher-only retries skip the k8s replay;
   checkpoint `k8s-ready`.
-- Checkpoints for the **libvirt custom-apply** path.
 - `runCommand` abstraction → full runner unit tests; concurrency-guard hardening.
 - Optional `partial` status.
 
@@ -173,7 +171,7 @@ with zero playbook changes.
 
 ## Related
 
-- Runner: `internal/workflow/runner_new.go` (`RunWithBuildDir`).
+- Runner: `internal/workflow/runner.go` (`RunWithBuildDir`).
 - Deploy entrypoint: `internal/tui/views/createform.go` (`deployCluster`).
 - Cluster config/persistence: `internal/config/clusters.go` (`ClusterConfig`).
 - Motivating failure: Rancher install admission-webhook race (fixed in the RKE2/K3s addons

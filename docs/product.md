@@ -11,7 +11,7 @@ a k9s/neovim-class client that connects to a running Rancher and lets you see an
 it manages. **Rancher stays the backend.** The deployer becomes the day-0 bootstrap path.
 
 Locked scope (for now): **create + manage Rancher**, **connect to an existing Rancher** and
-manage it, **create Harvester** clusters (create-only — no Harvester management yet).
+manage it.
 **Auth / session / multi-server is deferred**; early milestones use a single Rancher + a
 token/kubeconfig from env or config. The non-negotiable UX spine is **live views — sortable,
 filterable, watch-backed, with context actions** — neovim-style navigation, and **YAML edited
@@ -94,8 +94,6 @@ See `feats/6-rancher-control-plane-tui.md` (vision), `feats/rancher-features-tod
 - Astronvim/Tornado-style **dashboard** home screen (`StateDashboard`, now the initial state)
 - **nvim-style keybinding/command engine** (`internal/tui/keymap`): leader = space, `j/k`,
   `gg/G`, `:` command mode, `/` search, which-key popup
-- **Harvester orchestrator** and **Vagrant/libvirt provider** scaffolded (config, validation,
-  form fields, registry wiring; install generation not implemented yet)
 - Phase 1 of the broader transformation — see `feats/rancher-tui-transformation.md`
 
 ### v0.4.x (earlier)
@@ -143,10 +141,7 @@ See `feats/6-rancher-control-plane-tui.md` (vision), `feats/rancher-features-tod
 Phased transformation into a TUI for the whole Rancher product family
 (see `feats/rancher-tui-transformation.md`):
 
-- [x] **Phase 1:** rebrand to rancher-tui, dashboard home screen, nvim-style command engine,
-      Harvester + Vagrant/libvirt scaffolding
-- [ ] **Phase 2:** full Harvester installs — cloud and local via Vagrant/libvirt
-      (see `feats/2-harvester-vagrant.md`)
+- [x] **Phase 1:** rebrand to rancher-tui, dashboard home screen, nvim-style command engine.
 
 ### Live-client roadmap (becoming Rancher's TUI)
 
@@ -156,10 +151,9 @@ The detailed, prioritized build order lives in **`feats/rancher-features-todo.md
 - [ ] **M0 — Foundations:** Rancher client (`internal/rancher/`), schema-driven tables,
       watch cache, live/sortable/filterable views, neovim command palette, YAML-in-neovim edit
 - [ ] **M1 — Create Rancher** (bootstrap) and auto-connect the TUI to it
-- [ ] **M2 — Create Harvester** (create-only; finish the libvirt ISO path)
 - [ ] **M3 — Live Kubernetes views** (k9s core: pods/deploy/nodes/events/logs, any CRD)
 - [ ] **M4 — Act on Kubernetes** (edit/delete/scale/exec/port-forward/drain)
 - [ ] **M5 — Rancher management** (clusters, import, nodes, projects, users/RBAC, settings)
 - [ ] **M6 — Apps, catalogs & Fleet** (Helm install/upgrade/rollback, GitOps)
 - [ ] **M7 — Pro TUI polish** (buffers/splits, marks, themes, user keymaps, `:help`)
-- [ ] **Deferred:** auth / session / multi-server; Harvester management; packaging & CI
+- [ ] **Deferred:** auth / session / multi-server; packaging & CI
