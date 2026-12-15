@@ -36,12 +36,23 @@ func TestAWSCredentialValidate(t *testing.T) {
 func TestAWSCredentialProviderAuth(t *testing.T) {
 	t.Run("access key pair", func(t *testing.T) {
 		cred := AWSCredential{Name: "a", AccessKey: "AKIA", SecretKey: "s"}
-		assert.Equal(t, map[string]interface{}{"access_key": "AKIA", "secret_key": "s"}, cred.ProviderAuth())
+		auth, err := cred.ProviderAuth()
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]interface{}{"access_key": "AKIA", "secret_key": "s"}, auth)
 	})
 
-	t.Run("sso profile", func(t *testing.T) {
+	t.Run("profile", func(t *testing.T) {
 		cred := AWSCredential{Name: "a", Profile: "dev-sso"}
-		assert.Equal(t, map[string]interface{}{"profile": "dev-sso"}, cred.ProviderAuth())
+		auth, err := cred.ProviderAuth()
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]any{"profile": "dev-sso"}, auth)
+	})
+
+	t.Run("profile with keys is rejected, not silently trimmed", func(t *testing.T) {
+		cred := AWSCredential{Name: "a", Profile: "dev-sso", AccessKey: "AKIA", SecretKey: "s"}
+		auth, err := cred.ProviderAuth()
+		assert.Error(t, err)
+		assert.Nil(t, auth)
 	})
 }
 

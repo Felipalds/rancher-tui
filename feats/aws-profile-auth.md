@@ -24,7 +24,7 @@ aws sts get-caller-identity --profile <name>
 - Success: the deploy continues.
 - Failure: the cluster is marked `failed`, and the log shows `AWS profile "<name>" has no valid session: <last line of the CLI output>`. The message names no login command, because the cause depends on the profile type.
 - `aws` CLI not on `PATH`: the check is skipped, and any credential problem surfaces later as an OpenTofu error.
-- The call is bounded to 30 seconds.
+- The call is bounded to 30 seconds and is tied to the deployment context: aborting or deleting the cluster stops it at once, and the cluster is marked `aborted`, not `failed`.
 
 The check runs in `deployCluster`, so both new deploys and saved-cluster deploys are covered.
 

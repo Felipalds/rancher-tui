@@ -2,6 +2,7 @@ package preflight
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -20,17 +21,22 @@ const sessionCheckTimeout = 30 * time.Second
 
 // CheckProfileSession asks STS who the AWS CLI profile is, which fails fast when
 // the profile's credentials are not usable. It works for any profile type, since
-// the CLI resolves the credentials itself. It returns nil when the AWS CLI is not
-// installed: the check is skipped, and the OpenTofu error reports it later.
-func CheckProfileSession(profile string) error {
+// the CLI resolves the credentials itself. ctx is the deployment context: when it
+// is cancelled (abort or delete) the check stops at once and the returned error
+// wraps ctx.Err(). It returns nil when the AWS CLI is not installed: the check is
+// skipped, and the OpenTofu error reports it later.
+func CheckProfileSession(ctx context.Context, profile string) error {
 	if _, err := lookPath("aws"); err != nil {
 		return nil
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), sessionCheckTimeout)
+	ctx, cancel := context.WithTimeout(ctx, sessionCheckTimeout)
 	defer cancel()
 
 	out, err := runCommand(ctx, "aws", "sts", "get-caller-identity", "--profile", profile)
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return fmt.Errorf("AWS profile %q check stopped: %w", profile, ctx.Err())
+	}
 	if err != nil {
 		return fmt.Errorf("AWS profile %q has no valid session: %s", profile, lastLine(out, err))
 	}

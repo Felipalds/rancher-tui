@@ -1139,7 +1139,11 @@ func (m CreateFormModel) createCluster(p cloudClusterParams) tea.Cmd {
 			return clusterCreationErrorMsg{err: fmt.Errorf("credential not found: %w", err)}
 		}
 
-		cluster := p.toClusterConfig(awsCred.ProviderAuth())
+		auth, err := awsCred.ProviderAuth()
+		if err != nil {
+			return clusterCreationErrorMsg{err: fmt.Errorf("credential %q: %w", p.credential, err)}
+		}
+		cluster := p.toClusterConfig(auth)
 		if err := config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
 			cfg.AddCluster(p.name, cluster)
 		}); err != nil {
@@ -1649,7 +1653,12 @@ func deployCluster(name string, clusterConfig *config.ClusterConfig) {
 	// Fail fast when the AWS profile has no usable session, before OpenTofu starts.
 	if profile, _ := cfg.ProviderConfig["profile"].(string); profile != "" {
 		writeLog(fmt.Sprintf("Checking AWS session for profile %q...", profile))
-		if err := preflight.CheckProfileSession(profile); err != nil {
+		if err := preflight.CheckProfileSession(ctx, profile); err != nil {
+			if ctx.Err() != nil {
+				writeLog("Deployment aborted.")
+				updateClusterStatus(name, "aborted")
+				return
+			}
 			writeLog(fmt.Sprintf("ERROR: %v", err))
 			updateClusterStatus(name, "failed")
 			return

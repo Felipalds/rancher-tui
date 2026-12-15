@@ -246,7 +246,10 @@ func deploySavedClusterCmd(savedName string) tea.Cmd {
 			if err != nil {
 				return savedClusterDeployedMsg{err: fmt.Errorf("saved credential %q not found — recreate it in Credentials: %w", sc.CredentialName, err)}
 			}
-			auth = awsCred.ProviderAuth()
+			auth, err = awsCred.ProviderAuth()
+			if err != nil {
+				return savedClusterDeployedMsg{err: fmt.Errorf("saved credential %q: %w", sc.CredentialName, err)}
+			}
 		}
 
 		cluster := cloneClusterForDeploy(sc.Config, auth)

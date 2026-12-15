@@ -26,12 +26,16 @@ type AWSCredential struct {
 }
 
 // ProviderAuth returns the provider config keys that authenticate with AWS:
-// the profile name, otherwise the access key pair.
-func (a AWSCredential) ProviderAuth() map[string]interface{} {
-	if a.Profile != "" {
-		return map[string]interface{}{"profile": a.Profile}
+// the profile name, otherwise the access key pair. It fails when the record
+// violates ValidateAuth, so a mixed record is never silently trimmed.
+func (a AWSCredential) ProviderAuth() (map[string]any, error) {
+	if err := ValidateAuth(a.Profile, a.AccessKey, a.SecretKey); err != nil {
+		return nil, err
 	}
-	return map[string]interface{}{"access_key": a.AccessKey, "secret_key": a.SecretKey}
+	if a.Profile != "" {
+		return map[string]any{"profile": a.Profile}, nil
+	}
+	return map[string]any{"access_key": a.AccessKey, "secret_key": a.SecretKey}, nil
 }
 
 // LoadCredentials loads credentials from file
