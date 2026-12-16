@@ -49,6 +49,15 @@ func main() {
 		},
 	}
 
+	// CREATE command — opens the modern TUI on the cluster-creation form.
+	var createCmd = &cobra.Command{
+		Use:   "create",
+		Short: "Create a new cluster",
+		Run: func(c *cobra.Command, args []string) {
+			cmd.LaunchCreateTUI()
+		},
+	}
+
 	// DELETE command
 	var deleteCmd = &cobra.Command{
 		Use:   "delete <cluster-name>",
@@ -93,6 +102,7 @@ func main() {
 
 	// Add commands to root
 	rootCmd.AddCommand(listCmd)
+	rootCmd.AddCommand(createCmd)
 	rootCmd.AddCommand(deleteCmd)
 	rootCmd.AddCommand(listProvidersCmd)
 	rootCmd.AddCommand(listOrchestratorsCmd)
