@@ -1,26 +1,20 @@
 # rancher-tui
 
-Automated deployment tool for Kubernetes clusters (RKE2/K3s) with Rancher on AWS EC2 using OpenTofu and Ansible, featuring an interactive fullscreen TUI.
+A keyboard-first terminal UI for Rancher, in the style of k9s and neovim.
 
-> **Where this is going:** rancher-tui is becoming **the live terminal UI for Rancher** —
-> a k9s/neovim-class client that connects to a running Rancher and lets you see and control
-> what it manages (Rancher stays the backend; the deployer becomes the day-0 bootstrap). Scope
-> in progress: **create + manage Rancher** and **connect to an existing Rancher**. See [`feats/6-rancher-control-plane-tui.md`](feats/6-rancher-control-plane-tui.md)
-> for the vision, [`feats/rancher-features-todo.md`](feats/rancher-features-todo.md) for the
-> build order, and [`LEARN/`](LEARN/) to understand the Rancher APIs it rests on.
+rancher-tui creates Kubernetes clusters (RKE2/K3s) with Rancher on AWS EC2, using OpenTofu and Ansible, then lets you view and manage those Ranchers live: the clusters they run and the downstream clusters they manage, using the Rancher CLI. It is a Bubbletea TUI with an AstroNvim-style dashboard and nvim-style keys.
 
 ## Features
 
-- **Astronvim-style Dashboard** - ASCII-banner home screen with a centered action menu and recent-cluster summary
-- **nvim-style Keybindings** - Leader key (space), `j/k` navigation, `gg/G`, `:` command / `/` search modes, which-key popup
-- **Interactive Fullscreen TUI** - Bubbletea-based terminal interface with live log panel
-- **AWS EC2 Deployment** - Automated multi-node instance provisioning with OpenTofu
-- **RKE2 & K3s Support** - Choose between production-grade RKE2 or lightweight K3s
-- **Rancher Management** - Deploy Rancher (standard or Prime) with configurable bootstrap password
-- **Multi-Cluster Management** - Create, monitor, and delete clusters independently
-- **Live Deployment Logs** - Real-time log viewer occupying 33% of the screen
-- **Credentials & Profiles** - Save and reuse AWS credentials and infrastructure profiles
-- **Infrastructure Cleanup** - Delete clusters with full `tofu destroy` and config removal
+- **Create clusters**: a guided form provisions RKE2 or K3s with Rancher (standard or Prime) on AWS EC2, multi-node, with live deployment logs.
+- **Profiles**: save and reuse infrastructure settings (region, subnet, security group, AMI, instance type, SSH key) so the next cluster is one step away.
+- **Saved clusters & quick start**: save a cluster definition and re-launch it later in a single action.
+- **Cluster management (live)**: connect to a cluster's Rancher and browse it and the downstream clusters it manages, using the Rancher CLI.
+- **Authentication**: connect to a Rancher the tool created without the web UI, using the stored bootstrap credential. Multiple Rancher servers are first-class, and tokens live in the OS keychain.
+- **Credentials**: store and reuse AWS access keys.
+- **Astronvim-style dashboard & nvim keybindings**: leader key (space), `j/k`, `gg/G`, `:` command and `/` search, which-key popup.
+- **RKE2 & K3s**: production-grade RKE2 or lightweight K3s.
+- **Infrastructure cleanup**: delete a cluster with full `tofu destroy` and config removal.
 
 ## Prerequisites
 
@@ -29,6 +23,7 @@ Automated deployment tool for Kubernetes clusters (RKE2/K3s) with Rancher on AWS
 - [Ansible](https://www.ansible.com/) - `ansible-playbook` command in PATH
 - Go 1.24.9+
 - AWS Account with appropriate permissions
+- [Rancher CLI](https://github.com/rancher/rancher-cli) - for live cluster management (found on `PATH`, or a pinned copy under `~/.local/share/rancher-tui/bin`)
 
 ### AWS Requirements
 - Valid AWS access key and secret key
@@ -50,13 +45,13 @@ go build -o rancher-tui
 
 ## Usage
 
-### Fullscreen TUI (Recommended)
+Launch the TUI:
 
 ```bash
 ./rancher-tui
 ```
 
-The TUI provides a fullscreen experience with:
+It provides a fullscreen experience with:
 
 - **Dashboard** - The home screen: ASCII banner, action menu (Clusters, Create, Credentials, Profiles, AMIs, Quit) and a recent-cluster summary. `esc` from any view returns here.
 - **Cluster List** - Table showing all clusters with name, status, nodes, provider, region, Rancher URL, and age
@@ -198,26 +193,17 @@ When **standard Rancher** (default):
 
 ## Roadmap
 
-rancher-tui is evolving from a RKE2/K3s + Rancher deployer into **the live TUI client for
-Rancher**. The work is phased:
-
-- **Phase 1 (done):** rebrand to rancher-tui, Astronvim-style dashboard home screen,
-  nvim-style keybinding/command engine.
-- **Live-client milestones (next):** a Rancher client (`internal/rancher/`) with
-  **live, sortable, filterable, watch-backed** resource views and **YAML editing in neovim**;
-  create & manage Rancher; connect to an existing Rancher;
-  then Kubernetes actions, Rancher management (clusters/projects/users/RBAC/settings), and
-  apps/Fleet. Auth/session/multi-server is **deferred**.
-
-See [`feats/6-rancher-control-plane-tui.md`](feats/6-rancher-control-plane-tui.md) for the
-vision, [`feats/rancher-features-todo.md`](feats/rancher-features-todo.md) for the prioritized
-build order, [`LEARN/`](LEARN/) for the Steve/Norman API background, and
-[`feats/rancher-tui-transformation.md`](feats/rancher-tui-transformation.md) for the earlier plan.
+rancher-tui creates RKE2/K3s + Rancher clusters and manages them live through the Rancher
+CLI. Next up: deeper management. Browse and act on workloads (create/edit/delete/scale,
+apply manifests), logs and exec, and the Rancher-specific objects (projects, users/RBAC,
+apps, Fleet). See [`feats/`](feats/) for the detailed plan.
 
 ## Documentation
 
 - **[docs/architecture.md](docs/architecture.md)** - Technical architecture, package structure, data flows, interfaces
 - **[docs/product.md](docs/product.md)** - Product decisions, feature list, version history, roadmap
+- **[docs/rancher-cli-integration.md](docs/rancher-cli-integration.md)** - How rancher-tui drives `rancher-cli` to manage Rancher live (the `internal/rancher` runner, pinned version, and the `~/.local/share/rancher-tui` layout)
+- **[LEARN/](LEARN/)** - Study notes: `rancher-cli.md`, `rancher-auth.md` (login/LDAP/OIDC/SAML/OAuth + headless bootstrap connect), `os-keychains-and-secret-service.md`, Steve/Norman APIs
 
 ## Testing
 

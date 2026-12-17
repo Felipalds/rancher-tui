@@ -34,6 +34,7 @@ type RootModel struct {
 	amisForm        views.AMIsFormModel
 	upgradeForm     views.UpgradeFormModel
 	savedClusters   views.SavedClustersListModel
+	clusterDetail   views.ClusterDetailModel
 	ready           bool
 
 	// Explorer tree + pane focus (nvim-style).
@@ -65,6 +66,7 @@ func NewRootModel() RootModel {
 		amisForm:        views.NewAMIsFormModel(),
 		upgradeForm:     views.NewUpgradeFormModel(),
 		savedClusters:   views.NewSavedClustersListModel(),
+		clusterDetail:   views.NewClusterDetailModel(),
 		clusterTree:     views.NewClusterTreeModel(),
 		focusPane:       paneContent,
 		ready:           false,
@@ -151,6 +153,13 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if key == "e" {
 				cmd = m.toggleTree()
 				return m, cmd
+			}
+			if key == "t" {
+				// <leader>t opens the deploy log pager for the selected cluster.
+				if m.state == views.StateClusterList {
+					m.clusterList.OpenLogsAtCursor()
+				}
+				return m, nil
 			}
 			if key == "esc" {
 				return m, nil
@@ -293,6 +302,11 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case views.StateSavedClustersList:
 			return m, m.savedClusters.Init()
+		case views.StateClusterDetails:
+			if name, ok := msg.Data.(string); ok {
+				m.clusterDetail.SetCluster(name)
+			}
+			return m, m.clusterDetail.Init()
 		}
 		return m, nil
 
@@ -384,6 +398,8 @@ func (m RootModel) routeUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.upgradeForm, cmd = m.upgradeForm.Update(msg)
 	case views.StateSavedClustersList:
 		m.savedClusters, cmd = m.savedClusters.Update(msg)
+	case views.StateClusterDetails:
+		m.clusterDetail, cmd = m.clusterDetail.Update(msg)
 	}
 
 	return m, cmd
@@ -535,6 +551,9 @@ func (m RootModel) contentForState(width, height int) string {
 	case views.StateSavedClustersList:
 		m.savedClusters.SetSize(width, height)
 		return m.savedClusters.View()
+	case views.StateClusterDetails:
+		m.clusterDetail.SetSize(width, height)
+		return m.clusterDetail.View()
 	default:
 		return fmt.Sprintf("State: %s (not implemented)", m.state)
 	}

@@ -261,14 +261,19 @@ func (m ClusterListModel) Update(msg tea.Msg) (ClusterListModel, tea.Cmd) {
 			// Manual refresh
 			return m, m.loadClusters()
 
+		case "t":
+			// Open the deploy log pager for the selected cluster (closing is handled
+			// by the pager itself via esc/q/enter once it owns the keyboard). Moved
+			// off Enter so Enter opens the cluster detail; <leader>t does the same
+			// from the global handler.
+			m.OpenLogsAtCursor()
+			return m, nil
+
 		case "enter":
-			// Open the log pager for the selected cluster (closing is handled by
-			// the pager itself via esc/q/enter once it owns the keyboard).
-			if len(m.clusterNames) > 0 {
-				selectedRow := m.table.Cursor()
-				if selectedRow < len(m.clusterNames) {
-					m.openLogs(m.clusterNames[selectedRow])
-					return m, nil
+			// Drill into the selected cluster: its info + downstream clusters.
+			if name, ok := m.CursorClusterName(); ok {
+				return m, func() tea.Msg {
+					return StateChangeMsg{NewState: StateClusterDetails, Data: name}
 				}
 			}
 		}
@@ -428,6 +433,27 @@ func copyTextCmd(text string) tea.Cmd {
 	return func() tea.Msg {
 		copyToClipboard(text)
 		return logsCopiedMsg{notice: copyNoticeFor(text)}
+	}
+}
+
+// CursorClusterName returns the name of the cluster under the cursor, if any.
+func (m ClusterListModel) CursorClusterName() (string, bool) {
+	row := m.table.Cursor()
+	if row >= 0 && row < len(m.clusterNames) {
+		return m.clusterNames[row], true
+	}
+	return "", false
+}
+
+// OpenLogsAtCursor opens the deploy log pager for the cluster under the cursor.
+// Used by the local `t` key and the global `<leader>t`.
+func (m *ClusterListModel) OpenLogsAtCursor() {
+	if len(m.clusterNames) == 0 {
+		return
+	}
+	row := m.table.Cursor()
+	if row >= 0 && row < len(m.clusterNames) {
+		m.openLogs(m.clusterNames[row])
 	}
 }
 
