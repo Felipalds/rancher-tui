@@ -8,11 +8,18 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// RunApp launches the fullscreen TUI application
+// RunApp launches the fullscreen TUI application on the dashboard.
 func RunApp() error {
-	// Create the root model
-	m := tui.NewRootModel()
+	return runModel(tui.NewRootModel())
+}
 
+// RunCreateApp launches the fullscreen TUI application directly on the create form.
+func RunCreateApp() error {
+	return runModel(tui.NewRootModelForCreate())
+}
+
+// runModel runs the given root model as a fullscreen Bubbletea program.
+func runModel(m tui.RootModel) error {
 	// Create the program with alt screen. We deliberately do NOT enable mouse
 	// capture (tea.WithMouseCellMotion): capturing the mouse hands click/drag
 	// events to the app and prevents the terminal's own text selection, so
@@ -32,9 +39,18 @@ func RunApp() error {
 	return nil
 }
 
-// LaunchTUI is a wrapper for RunApp for backwards compatibility
+// LaunchTUI runs the fullscreen TUI on the dashboard, exiting on error.
 func LaunchTUI() {
 	if err := RunApp(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// LaunchCreateTUI runs the fullscreen TUI straight on the create form, exiting on
+// error. Backs the `rancher-tui create` subcommand.
+func LaunchCreateTUI() {
+	if err := RunCreateApp(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}

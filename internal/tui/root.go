@@ -71,8 +71,27 @@ func NewRootModel() RootModel {
 	}
 }
 
+// NewRootModelForCreate builds the root model opening directly on the create
+// form, so the `create` CLI subcommand lands the user on cluster creation in the
+// modern TUI instead of the dashboard.
+func NewRootModelForCreate() RootModel {
+	m := NewRootModel()
+	m.state = views.StateCreateForm
+	return m
+}
+
 // Init initializes the root model
 func (m RootModel) Init() tea.Cmd {
+	// When launched straight into the create form, seed its data (credentials,
+	// profiles, AMIs) via the form's own Init. This is a subset of the
+	// dashboard→create transition setup (root.go StateChangeMsg handler): a fresh
+	// model is already edit-clear, so ClearEdit is not needed here.
+	if m.state == views.StateCreateForm {
+		return tea.Batch(
+			m.clusterList.Init(),
+			m.createForm.Init(),
+		)
+	}
 	return tea.Batch(
 		m.dashboard.Init(),
 		m.clusterList.Init(),

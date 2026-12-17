@@ -65,11 +65,6 @@ func NewModularRunner(cfg *config.Config, registry *core.Registry) (*ModularRunn
 	}, nil
 }
 
-// Run executes the deployment workflow
-func (r *ModularRunner) Run(ctx context.Context) error {
-	return r.RunWithBuildDir(ctx, "build")
-}
-
 // RunWithBuildDir executes the deployment workflow with a custom build directory.
 // The context cancels the whole deploy: the running tofu/ssh/ansible process is
 // signalled and the pipeline returns ctx.Err() so callers can mark the deploy

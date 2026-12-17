@@ -120,24 +120,33 @@ The TUI provides a fullscreen experience with:
 ### CLI Commands
 
 ```bash
-# Create cluster (opens TUI form)
-./rancher-tui create my-cluster
+# Launch the full TUI on the dashboard
+./rancher-tui
+
+# Create a cluster — opens the TUI directly on the creation form
+./rancher-tui create
+
+# Create a cluster non-interactively from a YAML spec
+./rancher-tui create -f cluster.yaml
 
 # List all clusters
 ./rancher-tui list
 
-# Delete cluster (with confirmation)
+# Delete a cluster (prompts for confirmation)
 ./rancher-tui delete my-cluster
 
 # Delete without confirmation
 ./rancher-tui delete my-cluster --force
 
-# List available providers
+# List registered providers / orchestrators
 ./rancher-tui list-providers
-
-# List available orchestrators
 ./rancher-tui list-orchestrators
 ```
+
+> `create` takes no cluster-name argument — the name is entered in the form (or,
+> with `-f`, in the YAML spec). See
+> [docs/tui-cli-commands.md](docs/tui-cli-commands.md) for the full command
+> reference and the `create -f` YAML schema.
 
 ## How It Works
 

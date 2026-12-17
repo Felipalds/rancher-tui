@@ -1,7 +1,6 @@
 package cluster
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,8 +10,6 @@ import (
 	"time"
 
 	"github.com/Felipalds/rancher-tui/internal/config"
-	"github.com/Felipalds/rancher-tui/internal/core"
-	"github.com/Felipalds/rancher-tui/internal/workflow"
 )
 
 const defaultConfigPath = "config.yaml"
@@ -94,90 +91,6 @@ func ListClusters() error {
 	}
 
 	w.Flush()
-	return nil
-}
-
-// CreateClusterNew creates a new cluster using the modular architecture
-func CreateClusterNew(name string, cfg *config.Config, registry *core.Registry) error {
-	// Create cluster config entry
-	clusterCfg := config.FromModernConfig(cfg)
-	clusterCfg.Status = "creating"
-	clusterCfg.BuildDir = filepath.Join("clusters", name)
-
-	// Reject a duplicate and persist the new entry in one locked transaction, so
-	// the check-then-add can't race another writer.
-	var existsErr error
-	if err := config.Mutate(defaultConfigPath, func(clustersCfg *config.ClustersConfig) {
-		if _, exists := clustersCfg.GetCluster(name); exists {
-			existsErr = fmt.Errorf("cluster '%s' already exists", name)
-			return
-		}
-		clustersCfg.AddCluster(name, clusterCfg)
-	}); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
-	}
-	if existsErr != nil {
-		return existsErr
-	}
-
-	fmt.Printf("Creating cluster '%s'...\n", name)
-
-	// Create build directory
-	buildDir := filepath.Join("clusters", name)
-	if err := os.MkdirAll(buildDir, 0755); err != nil {
-		return fmt.Errorf("failed to create build directory: %w", err)
-	}
-
-	// Run deployment workflow
-	runner, err := workflow.NewModularRunner(cfg, registry)
-	if err != nil {
-		return fmt.Errorf("failed to create workflow runner: %w", err)
-	}
-	if err := runner.RunWithBuildDir(context.Background(), buildDir); err != nil {
-		// Update status to failed
-		clusterCfg.Status = "failed"
-		_ = config.Mutate(defaultConfigPath, func(clustersCfg *config.ClustersConfig) {
-			clustersCfg.AddCluster(name, clusterCfg)
-		})
-		return fmt.Errorf("deployment failed: %w", err)
-	}
-
-	// Get infrastructure outputs
-	provider, err := registry.GetProvider(cfg.GetProviderType())
-	if err != nil {
-		return fmt.Errorf("failed to get provider: %w", err)
-	}
-
-	outputs, err := provider.GetOutputs(nil, buildDir)
-	if err != nil {
-		fmt.Printf("Warning: failed to get infrastructure outputs: %v\n", err)
-	} else {
-		clusterCfg.InstanceIPs = outputs.InstanceIPs
-		clusterCfg.InstanceDNS = outputs.InstanceDNSNames
-
-		// Set Rancher URL
-		if len(outputs.InstanceDNSNames) > 0 {
-			clusterCfg.RancherURL = fmt.Sprintf("https://%s/dashboard", outputs.InstanceDNSNames[0])
-		} else if len(outputs.InstanceIPs) > 0 {
-			clusterCfg.RancherURL = fmt.Sprintf("https://%s/dashboard", outputs.InstanceIPs[0])
-		}
-	}
-
-	// Update status to running
-	clusterCfg.Status = "running"
-
-	// Save final config
-	if err := config.Mutate(defaultConfigPath, func(clustersCfg *config.ClustersConfig) {
-		clustersCfg.AddCluster(name, clusterCfg)
-	}); err != nil {
-		return fmt.Errorf("failed to save final config: %w", err)
-	}
-
-	fmt.Printf("\n✓ Cluster '%s' created successfully!\n", name)
-	if clusterCfg.RancherURL != "" {
-		fmt.Printf("Rancher URL: %s\n", clusterCfg.RancherURL)
-	}
-
 	return nil
 }
 

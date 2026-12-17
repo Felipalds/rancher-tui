@@ -6,9 +6,7 @@ import (
 
 	"github.com/Felipalds/rancher-tui/cmd"
 	"github.com/Felipalds/rancher-tui/internal/cluster"
-	"github.com/Felipalds/rancher-tui/internal/config"
 	"github.com/Felipalds/rancher-tui/internal/core"
-	"github.com/Felipalds/rancher-tui/internal/model"
 	dockerorch "github.com/Felipalds/rancher-tui/internal/orchestrators/docker"
 	"github.com/Felipalds/rancher-tui/internal/orchestrators/k3s"
 	"github.com/Felipalds/rancher-tui/internal/orchestrators/rke2"
@@ -27,8 +25,6 @@ func init() {
 }
 
 func main() {
-	var configPath string
-	var clusterName string
 	var force bool
 
 	var rootCmd = &cobra.Command{
@@ -53,65 +49,21 @@ func main() {
 		},
 	}
 
-	// CREATE command
+	// CREATE command — opens the modern TUI on the cluster-creation form, or
+	// creates a cluster non-interactively from a YAML spec when given -f.
+	var createFile string
 	var createCmd = &cobra.Command{
-		Use:   "create [cluster-name]",
-		Short: "Create a new cluster",
-		Args:  cobra.MaximumNArgs(1),
-		Run: func(c *cobra.Command, args []string) {
-			// Determine cluster name
-			name := clusterName
-			if len(args) > 0 {
-				name = args[0]
+		Use:   "create",
+		Short: "Create a new cluster (interactive TUI, or from a YAML spec with -f)",
+		RunE: func(c *cobra.Command, args []string) error {
+			if createFile != "" {
+				return cluster.CreateClusterFromFile(createFile)
 			}
-
-			// Load config for TUI
-			tuiCfg, err := model.LoadConfig(configPath)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
-				os.Exit(1)
-			}
-
-			// Launch TUI
-			submitted, err := cmd.RunTUI(tuiCfg)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Error running TUI: %v\n", err)
-				os.Exit(1)
-			}
-
-			if !submitted {
-				fmt.Println("Deployment cancelled.")
-				return
-			}
-
-			// Prompt for cluster name if not provided
-			if name == "" {
-				fmt.Print("Enter cluster name: ")
-				fmt.Scanln(&name)
-				if name == "" {
-					fmt.Fprintf(os.Stderr, "Error: cluster name is required\n")
-					os.Exit(1)
-				}
-			}
-
-			// Convert to config format
-			cfg := config.FromLegacyConfig(tuiCfg)
-
-			// Validate
-			if err := cfg.ValidateWithRegistry(core.GlobalRegistry); err != nil {
-				fmt.Fprintf(os.Stderr, "Configuration validation failed: %v\n", err)
-				os.Exit(1)
-			}
-
-			// Create cluster
-			if err := cluster.CreateClusterNew(name, cfg, core.GlobalRegistry); err != nil {
-				fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-				os.Exit(1)
-			}
+			cmd.LaunchCreateTUI()
+			return nil
 		},
 	}
-
-	createCmd.Flags().StringVarP(&clusterName, "name", "n", "", "Cluster name")
+	createCmd.Flags().StringVarP(&createFile, "file", "f", "", "Create a cluster from a YAML spec instead of the TUI")
 
 	// DELETE command
 	var deleteCmd = &cobra.Command{
@@ -161,10 +113,6 @@ func main() {
 	rootCmd.AddCommand(deleteCmd)
 	rootCmd.AddCommand(listProvidersCmd)
 	rootCmd.AddCommand(listOrchestratorsCmd)
-
-	// Flags for root command (shared)
-	rootCmd.Flags().StringVarP(&clusterName, "name", "n", "", "Cluster name")
-	rootCmd.PersistentFlags().StringVar(&configPath, "config", "config.yaml", "Path to configuration file")
 
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Println(err)

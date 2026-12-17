@@ -30,8 +30,10 @@ All Phase 1 work is TDD-first, table-driven with testify.
 
 ## Deferred in Phase 1 (conscious)
 
-- The legacy `internal/model.Config` vs `internal/config.Config` split, and the legacy
-  `cmd/tui.go` model stacks, are left intact (the rename only touched imports).
+- ~~The legacy `internal/model.Config` vs `internal/config.Config` split, and the legacy
+  `cmd/tui.go` model stacks, are left intact (the rename only touched imports).~~
+  **Done (#49):** the legacy `internal/model` package and the `cmd/tui.go` form/menu
+  stacks were removed; `config.Config` is the only config model now.
 - The on-disk directory stays `rancher-saddle/`; only the Go module path was renamed.
 
 ## Verification
