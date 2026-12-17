@@ -110,7 +110,7 @@ func createAndDeploy(name string, clusterCfg *config.ClusterConfig, registry *co
 	if err != nil {
 		return fmt.Errorf("failed to get provider: %w", err)
 	}
-	if outputs, err := provider.GetOutputs(nil, buildDir); err != nil {
+	if outputs, err := provider.GetOutputs(context.Background(), buildDir); err != nil {
 		fmt.Printf("Warning: failed to get infrastructure outputs: %v\n", err)
 	} else {
 		clusterCfg.InstanceIPs = outputs.InstanceIPs
