@@ -19,14 +19,72 @@ Launch the fullscreen Bubbletea TUI on the **dashboard**. From there you navigat
 to cluster creation, the cluster list, credentials, profiles, AMIs, etc.
 (neovim-style keys; `?` for which-key help).
 
-### `rancher-tui create`
+### `rancher-tui create [-f <file>.yaml]`
 
-Launch the TUI **directly on the cluster-creation form**. Equivalent to opening
-`rancher-tui` and selecting "Create cluster", but one step shorter.
+Without flags, launch the TUI **directly on the cluster-creation form**. Equivalent
+to opening `rancher-tui` and selecting "Create cluster", but one step shorter.
 
 - Takes **no** positional cluster-name argument — the name is entered in the form.
 - Backed by `NewRootModelForCreate` / `RunCreateApp` (modern TUI). The old
   `model.Config` form-TUI path was removed.
+
+With `-f`/`--file`, create a cluster **non-interactively from a YAML spec** (CI,
+reproducible environments, GitOps):
+
+```bash
+rancher-tui create -f cluster.yaml
+```
+
+Behaviour:
+
+- Parses the YAML into a `config.ClusterConfig` (see schema below).
+- Validates it against the registry **before** provisioning via
+  `config.(*Config).ValidateWithRegistry` (this is why that method is kept).
+- Deploys through the standard `workflow.ModularRunner` pipeline — the same path
+  the TUI deploy uses — and writes status/outputs back to `config.yaml`.
+- Exits non-zero on parse, validation, or deploy failure, so it is script-friendly.
+
+#### YAML schema
+
+A spec is a top-level `name` plus the on-disk cluster sections. Auth lives in
+`provider.config` (`access_key`/`secret_key`, or `profile`).
+
+```yaml
+name: demo                     # required — the cluster name
+provider:
+  type: aws
+  config:
+    region: us-east-1
+    subnet_id: subnet-xxxx
+    security_group_id: sg-xxxx
+    instance_type: t3.xlarge
+    distro: ubuntu
+    # auth: an access key pair …
+    access_key: AKIA...
+    secret_key: ...
+    # … or an AWS CLI profile instead:
+    # profile: my-sso-profile
+kubernetes:
+  distribution: rke2           # rke2 | k3s
+  config:
+    rke2_version: v1.33.7+rke2r1
+    cni: canal                 # canal | calico | cilium | flannel
+ssh:
+  key_name: my-key
+  private_key_path: ~/.ssh/id_rsa
+  user: ubuntu
+cluster:
+  node_prefix: demo-node
+  instance_count: 1
+rancher:
+  deploy: true
+  version: "2.11.7"
+  bootstrap_password: admin
+```
+
+Open questions / future: multi-document (`---`) files to create several clusters
+at once, and resolving a credential by name (from `cloud-credentials.yaml`)
+instead of inlining auth.
 
 ### `rancher-tui list`
 
@@ -52,37 +110,3 @@ List the registered Kubernetes orchestrators (currently: `rke2`, `k3s`,
 ### `rancher-tui completion [shell]`
 
 Standard Cobra-generated shell completion script.
-
-## Planned — non-interactive create from YAML
-
-> Status: **planned, not yet implemented.** Captured here so the requirement is
-> not lost.
-
-`create` should also accept a cluster spec file, so clusters can be created
-without the interactive form (CI, reproducible environments, GitOps):
-
-```bash
-# create one or more clusters from a YAML spec, no TUI
-rancher-tui create -f cluster.yaml
-rancher-tui create --file cluster.yaml
-```
-
-Intended behaviour:
-
-- Parse the YAML into the modern `config.Config` (provider, orchestrator,
-  provider/orchestrator config, SSH, etc.).
-- Validate it against the registry **before** provisioning — this is exactly what
-  `config.(*Config).ValidateWithRegistry` does, so that method is **kept** for
-  this feature rather than deleted.
-- Deploy via the standard `workflow.ModularRunner` pipeline (same path the TUI
-  deploy uses), writing status back to `config.yaml`.
-- Non-zero exit on validation or deploy failure, so it is script-friendly.
-
-Implementation notes / open questions:
-
-- A programmatic (non-TUI) create entry point is needed again — the previous
-  `cluster.CreateClusterNew` was removed with the legacy CLI; a YAML-driven path
-  would reinstate an equivalent that takes a parsed `config.Config`.
-- Decide the YAML schema: reuse the on-disk `ClusterConfig`/`Config` shape, or a
-  slimmer user-facing spec mapped onto it.
-- Decide multi-document support (`---`) for creating several clusters in one file.

@@ -126,6 +126,9 @@ The TUI provides a fullscreen experience with:
 # Create a cluster — opens the TUI directly on the creation form
 ./rancher-tui create
 
+# Create a cluster non-interactively from a YAML spec
+./rancher-tui create -f cluster.yaml
+
 # List all clusters
 ./rancher-tui list
 
@@ -140,10 +143,10 @@ The TUI provides a fullscreen experience with:
 ./rancher-tui list-orchestrators
 ```
 
-> `create` takes no cluster-name argument — the name is entered in the form.
-> Non-interactive creation from a YAML spec (`create -f <cluster>.yaml`) is
-> **planned**; see [docs/tui-cli-commands.md](docs/tui-cli-commands.md) for the
-> full command reference and the planned flags.
+> `create` takes no cluster-name argument — the name is entered in the form (or,
+> with `-f`, in the YAML spec). See
+> [docs/tui-cli-commands.md](docs/tui-cli-commands.md) for the full command
+> reference and the `create -f` YAML schema.
 
 ## How It Works
 

@@ -81,7 +81,7 @@ jobs:
       # into the TUI (e.g. internal/tui/keymap) from being flagged as dead.
       - name: Dead code
         run: |
-          out="$(go run golang.org/x/tools/cmd/deadcode@latest -test ./...)"
+          out="$(go run golang.org/x/tools/cmd/deadcode@v0.54.0 -test ./...)"
           if [ -n "$out" ]; then
             echo "Unreachable code found — remove it or cover it:"
             echo "$out"

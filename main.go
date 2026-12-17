@@ -49,14 +49,21 @@ func main() {
 		},
 	}
 
-	// CREATE command — opens the modern TUI on the cluster-creation form.
+	// CREATE command — opens the modern TUI on the cluster-creation form, or
+	// creates a cluster non-interactively from a YAML spec when given -f.
+	var createFile string
 	var createCmd = &cobra.Command{
 		Use:   "create",
-		Short: "Create a new cluster",
-		Run: func(c *cobra.Command, args []string) {
+		Short: "Create a new cluster (interactive TUI, or from a YAML spec with -f)",
+		RunE: func(c *cobra.Command, args []string) error {
+			if createFile != "" {
+				return cluster.CreateClusterFromFile(createFile)
+			}
 			cmd.LaunchCreateTUI()
+			return nil
 		},
 	}
+	createCmd.Flags().StringVarP(&createFile, "file", "f", "", "Create a cluster from a YAML spec instead of the TUI")
 
 	// DELETE command
 	var deleteCmd = &cobra.Command{
