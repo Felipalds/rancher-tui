@@ -24,8 +24,10 @@
         --set bootstrapPassword={{.BootstrapPassword}}
         --set auditLog.enabled={{.AuditLog}}
         --set auditLog.level={{.AuditLogLevel}}
-        --set rancherImage=registry.suse.com/rancher/rancher
-        --set systemDefaultRegistry=registry.suse.com
+        {{- if .RancherImage}}
+        --set rancherImage={{.RancherImage}}
+        {{- end}}
+        --set systemDefaultRegistry={{.Registry}}
         {{- if .ImageTag}}
         --set rancherImageTag={{.ImageTag}}
         {{- end}}

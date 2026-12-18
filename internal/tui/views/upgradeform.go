@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Felipalds/rancher-tui/internal/config"
+	"github.com/Felipalds/rancher-tui/internal/rancherimg"
 	"github.com/Felipalds/rancher-tui/internal/upgrade"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -293,6 +294,33 @@ func (m *UpgradeFormModel) updateInputs(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
+// dockerUpgradeImage picks the Rancher server image ref for a Docker upgrade. A
+// custom image overrides everything; otherwise Prime is edition/version-aware
+// (<2.16 registry.suse.com/rancher/rancher, >=2.16
+// registry.rancher.com/rancher/rancher-server) and community uses Docker Hub
+// rancher/rancher.
+func dockerUpgradeImage(customImage string, prime bool, targetVersion, imageTag string) string {
+	if customImage != "" {
+		return customImage
+	}
+	if prime {
+		return rancherimg.PrimeDockerImage(targetVersion, imageTag)
+	}
+	tag := "v" + targetVersion
+	if imageTag != "" {
+		tag = imageTag
+	}
+	return "rancher/rancher:" + tag
+}
+
+// canStartUpgrade reports whether a new upgrade may begin for a cluster in the
+// given status. An upgrade already in progress must not be started again: two
+// concurrent `helm upgrade` runs against the same release contend on Helm's
+// per-release lock and can wedge the release in pending-upgrade.
+func canStartUpgrade(status string) bool {
+	return status != "upgrading"
+}
+
 func (m UpgradeFormModel) startUpgrade() tea.Cmd {
 	clusterName := m.clusterName
 	targetVersion := m.inputs[0].Value()
@@ -310,11 +338,19 @@ func (m UpgradeFormModel) startUpgrade() tea.Cmd {
 
 	return func() tea.Msg {
 		// Load the cluster and set status to "upgrading" in one locked
-		// transaction, capturing the cluster for the rest of the run.
+		// transaction, capturing the cluster for the rest of the run. If an
+		// upgrade is already running, refuse: two concurrent helm upgrades against
+		// the same release contend on Helm's per-release lock and can wedge it in
+		// pending-upgrade.
 		var cluster *config.ClusterConfig
+		var busy bool
 		if err := config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
 			c, exists := cfg.GetCluster(clusterName)
 			if !exists {
+				return
+			}
+			if !canStartUpgrade(c.Status) {
+				busy = true
 				return
 			}
 			c.Status = "upgrading"
@@ -322,6 +358,9 @@ func (m UpgradeFormModel) startUpgrade() tea.Cmd {
 			cluster = c
 		}); err != nil {
 			return upgradeFinishedMsg{err: err}
+		}
+		if busy {
+			return upgradeFinishedMsg{err: fmt.Errorf("an upgrade is already in progress for cluster %q", clusterName)}
 		}
 		if cluster == nil {
 			return upgradeFinishedMsg{err: fmt.Errorf("cluster %q not found", clusterName)}
@@ -433,20 +472,7 @@ func runDockerUpgrade(clusterName, initIP, sshKeyPath, sshUser, targetVersion st
 	}
 
 	// Build the new image reference. A Custom Image overrides everything.
-	fullImage := ""
-	if customImage != "" {
-		fullImage = customImage
-	} else {
-		image := "rancher/rancher"
-		if prime {
-			image = "registry.suse.com/rancher/rancher"
-		}
-		tag := "v" + targetVersion
-		if imageTag != "" {
-			tag = imageTag
-		}
-		fullImage = image + ":" + tag
-	}
+	fullImage := dockerUpgradeImage(customImage, prime, targetVersion, imageTag)
 
 	writeLog(fmt.Sprintf("=== Starting Docker Rancher upgrade for cluster: %s ===", clusterName))
 	writeLog(fmt.Sprintf("Target image: %s", fullImage))

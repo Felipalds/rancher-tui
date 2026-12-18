@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Felipalds/rancher-tui/internal/core"
+	"github.com/Felipalds/rancher-tui/internal/rancherimg"
 )
 
 // RKE2Config holds RKE2-specific configuration
@@ -46,6 +47,22 @@ func ValidateCNI(cni string) error {
 		}
 	}
 	return fmt.Errorf("unsupported CNI %q: must be one of %s", cni, strings.Join(CNIPlugins, ", "))
+}
+
+// PrimeRancherImage returns the value for the deprecated --set rancherImage flag
+// in the Prime install path, or "" when it must be omitted (>=2.16, where the
+// chart's image.repository selects rancher-server). Consumed by the playbook
+// template as the ansible var rancher_image.
+func (c *RKE2Config) PrimeRancherImage() string {
+	img, _ := rancherimg.PrimeHelmImage(c.RancherVersion)
+	return img
+}
+
+// PrimeRegistry returns the systemDefaultRegistry for the Prime install path.
+// Consumed by the playbook template as the ansible var rancher_registry.
+func (c *RKE2Config) PrimeRegistry() string {
+	_, reg := rancherimg.PrimeHelmImage(c.RancherVersion)
+	return reg
 }
 
 // FromMap creates RKE2Config from a map

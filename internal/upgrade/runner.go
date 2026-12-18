@@ -1,13 +1,17 @@
 package upgrade
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/Felipalds/rancher-tui/internal/generator"
+	"github.com/Felipalds/rancher-tui/internal/rancherimg"
 )
 
 // UpgradeConfig holds all parameters needed to upgrade Rancher on a cluster.
@@ -33,7 +37,23 @@ type UpgradeConfig struct {
 	// AgentImage optionally overrides CATTLE_AGENT_IMAGE. When empty and
 	// CustomImage is set, it is derived from CustomImage (rancher -> rancher-agent).
 	AgentImage string
+	// Timeout bounds a single ansible run. Zero uses defaultUpgradeTimeout. It is
+	// a backstop against a wedged run, not the failure detector — real failures
+	// surface via the ansible exit code (helm is --atomic) and ssh keepalive makes
+	// a dead connection return an error instead of hanging.
+	Timeout time.Duration
 }
+
+// defaultUpgradeTimeout must exceed the helm --atomic --timeout (10m) plus the
+// rollout wait (10m) with margin, so it only fires on a genuinely stuck run.
+const defaultUpgradeTimeout = 30 * time.Minute
+
+// sshKeepaliveArgs are added to ANSIBLE_SSH_ARGS so a dead/stalled SSH connection
+// is torn down (and surfaces as an ansible error) instead of blocking forever —
+// the hang that left a cluster stuck in "upgrading". The ControlMaster/Persist
+// entries preserve ansible's default connection multiplexing.
+const sshKeepaliveArgs = "-o ControlMaster=auto -o ControlPersist=60s " +
+	"-o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ConnectTimeout=10"
 
 // templateData is the struct passed to the Go text/template renderer.
 type templateData struct {
@@ -51,6 +71,13 @@ type templateData struct {
 	Debug             bool
 	Kubeconfig        string
 	Kubectl           string
+
+	// Prime image/registry, edition- and version-aware (see internal/rancherimg).
+	// RancherImage is the deprecated --set rancherImage value, emitted only when
+	// non-empty (<2.16); >=2.16 leaves it blank so the chart's image.repository
+	// selects rancher-server. Registry is the systemDefaultRegistry to pin.
+	RancherImage string
+	Registry     string
 
 	// Custom-image upgrade path (populated when UpgradeConfig.CustomImage is set).
 	HasCustomImage  bool   // true when a custom image was supplied
@@ -81,8 +108,9 @@ func splitImageRef(ref string) (repo, tag string) {
 
 // deriveAgentImage returns the rancher-agent image ref for a given rancher
 // server image ref. A non-empty override is returned verbatim. Otherwise the
-// final path component "rancher" becomes "rancher-agent" (any other name gets a
-// "-agent" suffix), preserving the tag.
+// final path component is mapped to the agent image, preserving the tag:
+// both "rancher" (<=2.15) and "rancher-server" (>=2.16) become "rancher-agent";
+// any other name gets a "-agent" suffix.
 func deriveAgentImage(rancherRef, override string) string {
 	if o := strings.TrimSpace(override); o != "" {
 		return o
@@ -95,9 +123,10 @@ func deriveAgentImage(rancherRef, override string) string {
 	if slash := strings.LastIndex(repo, "/"); slash >= 0 {
 		prefix, base = repo[:slash+1], repo[slash+1:]
 	}
-	if base == "rancher" {
+	switch base {
+	case "rancher", "rancher-server":
 		base = "rancher-agent"
-	} else {
+	default:
 		base += "-agent"
 	}
 	agentRepo := prefix + base
@@ -141,6 +170,8 @@ func (r *Runner) templateData() templateData {
 		agentRef = deriveAgentImage(r.Config.CustomImage, r.Config.AgentImage)
 	}
 
+	rancherImage, registry := rancherimg.PrimeHelmImage(r.Config.RancherVersion)
+
 	return templateData{
 		InitIP:            r.Config.InitIP,
 		SSHUser:           r.Config.SSHUser,
@@ -156,6 +187,9 @@ func (r *Runner) templateData() templateData {
 		Debug:             r.Config.Debug,
 		Kubeconfig:        kubeconfig,
 		Kubectl:           kubectl,
+
+		RancherImage: rancherImage,
+		Registry:     registry,
 
 		HasCustomImage:  hasCustom,
 		CustomImageRepo: customRepo,
@@ -190,17 +224,45 @@ func (r *Runner) Run(logFile *os.File) error {
 		return fmt.Errorf("failed to render playbook: %w", err)
 	}
 
-	// Run ansible-playbook
-	cmd := exec.Command("ansible-playbook", "-i", "hosts.ini", "upgrade.yml")
+	// Run ansible-playbook with ssh keepalive and a timeout backstop.
+	timeout := r.Config.Timeout
+	if timeout <= 0 {
+		timeout = defaultUpgradeTimeout
+	}
+	env := append(os.Environ(), "ANSIBLE_SSH_ARGS="+sshKeepaliveArgs)
+	return runManagedCommand(workDir, env, timeout, logFile, "ansible-playbook", "-i", "hosts.ini", "upgrade.yml")
+}
+
+// runManagedCommand runs name+args in workDir with its own process group, killing
+// the whole group on timeout so an orphaned ssh child dies with the parent. It
+// returns a distinct error on timeout versus a non-zero exit.
+func runManagedCommand(workDir string, env []string, timeout time.Duration, logFile *os.File, name string, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = workDir
+	cmd.Env = env
 	if logFile != nil {
 		cmd.Stdout = logFile
 		cmd.Stderr = logFile
 	}
-
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("ansible-playbook failed: %w", err)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		// Negative pid signals the whole process group.
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
+	cmd.WaitDelay = 10 * time.Second
 
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		return fmt.Errorf("%s timed out after %s (process group killed)", name, timeout)
+	}
+	if err != nil {
+		return fmt.Errorf("%s failed: %w", name, err)
+	}
 	return nil
 }
