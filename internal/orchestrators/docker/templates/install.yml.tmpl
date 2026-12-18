@@ -34,7 +34,7 @@
     {% if rancher_debug | bool %}-e CATTLE_DEBUG=true{% endif %}
     -e RANCHER_VERSION_TYPE=prime
     -e CATTLE_BASE_UI_BRAND=suse
-    registry.suse.com/rancher/rancher:{% if rancher_image_tag %}{{ rancher_image_tag }}{% else %}v{{ rancher_version }}{% endif %}
+    {{ rancher_prime_image }}
   when: rancher_prime | bool
 
 - name: Run Rancher container (Latest)

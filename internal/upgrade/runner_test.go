@@ -144,6 +144,8 @@ func TestDeriveAgentImage(t *testing.T) {
 	}{
 		{"derive from rancher", "ghcr.io/felipalds/rancher:fix-58320", "", "ghcr.io/felipalds/rancher-agent:fix-58320"},
 		{"derive no tag", "ghcr.io/felipalds/rancher", "", "ghcr.io/felipalds/rancher-agent"},
+		{"derive from rancher-server (>=2.16)", "registry.rancher.com/rancher/rancher-server:v2.16.1", "", "registry.rancher.com/rancher/rancher-agent:v2.16.1"},
+		{"rancher-server no tag", "registry.suse.com/rancher/rancher-server", "", "registry.suse.com/rancher/rancher-agent"},
 		{"explicit override wins", "ghcr.io/felipalds/rancher:t", "ghcr.io/other/agent:z", "ghcr.io/other/agent:z"},
 		{"non-rancher base suffix", "ghcr.io/x/myimage:t", "", "ghcr.io/x/myimage-agent:t"},
 		{"empty ref", "", "", ""},
@@ -248,6 +250,26 @@ func TestUpgradeTemplate_PrimeKeepsSystemDefaultRegistry(t *testing.T) {
 	s := renderUpgrade(t, UpgradeConfig{Distribution: "rke2", RancherVersion: "2.15.4", Prime: true, Replicas: 1})
 	assert.Contains(t, s, "--set systemDefaultRegistry=registry.suse.com",
 		"Prime upgrade must re-set systemDefaultRegistry so it isn't reset to the default registry")
+}
+
+// TestUpgradeTemplate_PrimeBelow216 locks today's byte-level behavior for Prime
+// <2.16: the legacy rancherImage name and registry.suse.com are both emitted.
+func TestUpgradeTemplate_PrimeBelow216(t *testing.T) {
+	s := renderUpgrade(t, UpgradeConfig{Distribution: "rke2", RancherVersion: "2.15.5", Prime: true, Replicas: 1})
+	assert.Contains(t, s, "--set rancherImage=registry.suse.com/rancher/rancher")
+	assert.Contains(t, s, "--set systemDefaultRegistry=registry.suse.com")
+}
+
+// TestUpgradeTemplate_PrimeAtLeast216 is the bug fix: for Prime >=2.16 the
+// deprecated rancherImage (old "rancher" name) must NOT be set — the chart's
+// image.repository selects rancher-server — and the registry must be the open
+// Prime location registry.rancher.com.
+func TestUpgradeTemplate_PrimeAtLeast216(t *testing.T) {
+	s := renderUpgrade(t, UpgradeConfig{Distribution: "rke2", RancherVersion: "2.16.1", Prime: true, Replicas: 1})
+	assert.NotContains(t, s, "--set rancherImage=registry.suse.com/rancher/rancher",
+		">=2.16 must not force the renamed-away rancher image")
+	assert.NotContains(t, s, "--set rancherImage=", ">=2.16 must omit the deprecated rancherImage entirely")
+	assert.Contains(t, s, "--set systemDefaultRegistry=registry.rancher.com")
 }
 
 // TestUpgradeTemplate_AtomicRollbackAllPaths guards the fix that a failed upgrade

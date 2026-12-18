@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Felipalds/rancher-tui/internal/config"
+	"github.com/Felipalds/rancher-tui/internal/rancherimg"
 	"github.com/Felipalds/rancher-tui/internal/upgrade"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -16,19 +17,20 @@ import (
 // Focus index layout for the upgrade form.
 //
 //	0 version        (input 0)
-//	1 customImage    (input 1)
-//	2 agentImage     (input 2)
-//	3 replicas       (input 3)
-//	4 auditLog       (select)
-//	5 auditLogLevel  (input 4)
-//	6 imageTag       (input 5)
-//	7 debug          (select)
-//	8 submit
-const upgradeMaxFocus = 8
+//	1 prime          (select)
+//	2 customImage    (input 1)
+//	3 agentImage     (input 2)
+//	4 replicas       (input 3)
+//	5 auditLog       (select)
+//	6 auditLogLevel  (input 4)
+//	7 imageTag       (input 5)
+//	8 debug          (select)
+//	9 submit
+const upgradeMaxFocus = 9
 
 // focusToInput maps a focusIndex to the text-input slot it drives. Focus indices
-// not present here are selects (4, 7) or the submit button (8).
-var focusToInput = map[int]int{0: 0, 1: 1, 2: 2, 3: 3, 5: 4, 6: 5}
+// not present here are selects (1, 5, 8) or the submit button (9).
+var focusToInput = map[int]int{0: 0, 2: 1, 3: 2, 4: 3, 6: 4, 7: 5}
 
 // UpgradeFormModel is the TUI form for upgrading Rancher on an existing cluster.
 type UpgradeFormModel struct {
@@ -41,6 +43,7 @@ type UpgradeFormModel struct {
 	focusIndex int
 
 	// Select fields
+	primeEnabled    bool
 	auditLogEnabled bool
 	debugEnabled    bool
 }
@@ -133,11 +136,15 @@ func (m UpgradeFormModel) Update(msg tea.Msg) (UpgradeFormModel, tea.Cmd) {
 
 		case "left", "right":
 			// Toggle select fields
-			if m.focusIndex == 4 {
+			if m.focusIndex == 1 {
+				m.primeEnabled = !m.primeEnabled
+				return m, nil
+			}
+			if m.focusIndex == 5 {
 				m.auditLogEnabled = !m.auditLogEnabled
 				return m, nil
 			}
-			if m.focusIndex == 7 {
+			if m.focusIndex == 8 {
 				m.debugEnabled = !m.debugEnabled
 				return m, nil
 			}
@@ -176,10 +183,11 @@ func (m UpgradeFormModel) Update(msg tea.Msg) (UpgradeFormModel, tea.Cmd) {
 			}
 		}
 		m.cluster = msg.cluster
+		m.primeEnabled = msg.cluster.Rancher.Prime
 		m.inputs[0].SetValue(msg.cluster.Rancher.Version)
-		m.inputs[1].SetValue("") // custom image: opt-in each upgrade
-		m.inputs[2].SetValue("") // agent image: opt-in
-		m.inputs[3].SetValue("1")
+		m.inputs[1].SetValue("") // custom image: not stored on the cluster, opt-in each upgrade
+		m.inputs[2].SetValue("") // agent image: not stored, opt-in
+		m.inputs[3].SetValue(fmt.Sprintf("%d", clusterReplicas(msg.cluster)))
 		m.inputs[4].SetValue("1")
 		m.auditLogEnabled = msg.cluster.Rancher.AuditLog
 		if msg.cluster.Rancher.AuditLogLevel > 0 {
@@ -245,13 +253,14 @@ func (m UpgradeFormModel) View() string {
 	}
 
 	form += textField(0, "Target Version:", m.inputs[0])
-	form += textField(1, "Custom Image:", m.inputs[1])
-	form += textField(2, "Agent Image:", m.inputs[2])
-	form += textField(3, "Replicas:", m.inputs[3])
-	form += selectField(4, "Audit Log:", m.auditLogEnabled)
-	form += textField(5, "Audit Log Level:", m.inputs[4])
-	form += textField(6, "Image Tag (hotfix):", m.inputs[5])
-	form += selectField(7, "Debug Mode:", m.debugEnabled)
+	form += selectField(1, "Prime:", m.primeEnabled)
+	form += textField(2, "Custom Image:", m.inputs[1])
+	form += textField(3, "Agent Image:", m.inputs[2])
+	form += textField(4, "Replicas:", m.inputs[3])
+	form += selectField(5, "Audit Log:", m.auditLogEnabled)
+	form += textField(6, "Audit Log Level:", m.inputs[4])
+	form += textField(7, "Image Tag (hotfix):", m.inputs[5])
+	form += selectField(8, "Debug Mode:", m.debugEnabled)
 
 	// Apply button
 	if m.focusIndex == upgradeMaxFocus {
@@ -293,6 +302,75 @@ func (m *UpgradeFormModel) updateInputs(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
+// dockerUpgradeImage picks the Rancher server image ref for a Docker upgrade. A
+// custom image overrides everything; otherwise Prime is edition/version-aware
+// (<2.16 registry.suse.com/rancher/rancher, >=2.16
+// registry.rancher.com/rancher/rancher-server) and community uses Docker Hub
+// rancher/rancher.
+func dockerUpgradeImage(customImage string, prime bool, targetVersion, imageTag string) string {
+	if customImage != "" {
+		return customImage
+	}
+	if prime {
+		return rancherimg.PrimeDockerImage(targetVersion, imageTag)
+	}
+	tag := "v" + targetVersion
+	if imageTag != "" {
+		tag = imageTag
+	}
+	return "rancher/rancher:" + tag
+}
+
+// clusterReplicas returns the Rancher replica count to pre-fill the upgrade form
+// with, derived from the cluster's node count (configured instance count, else the
+// number of known instance IPs), falling back to 1.
+func clusterReplicas(c *config.ClusterConfig) int {
+	if c == nil {
+		return 1
+	}
+	if n := c.Cluster.InstanceCount; n > 0 {
+		return n
+	}
+	if n := len(c.InstanceIPs); n > 0 {
+		return n
+	}
+	return 1
+}
+
+// canStartUpgrade reports whether a new upgrade may begin for a cluster whose
+// persisted status is status and whose recorded owner process is ownerPID, given
+// the running process currentPID.
+//
+// An upgrade already in progress must not be started again: two concurrent `helm
+// upgrade` runs against the same release contend on Helm's per-release lock and
+// can wedge it in pending-upgrade. But the runner executes in a goroutine, so an
+// "upgrading" status is a *live* lock only while its owner is this same process.
+// A status left behind by a TUI that exited mid-upgrade (the user pressed
+// q/Ctrl+C) names a process that is gone — and since config.yaml persists, that
+// stale status would otherwise block every future attempt forever. Treat an
+// "upgrading" owned by any other (or no) process as stale and allow the retry.
+func canStartUpgrade(status string, ownerPID, currentPID int) bool {
+	if status != "upgrading" {
+		return true
+	}
+	return ownerPID != currentPID
+}
+
+// failUpgrade marks a cluster's upgrade as failed and releases its upgrade
+// ownership, so the recorded owner PID never lingers in config.yaml once the run
+// has left the "upgrading" state.
+func failUpgrade(clusterName string) {
+	_ = config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
+		c, exists := cfg.GetCluster(clusterName)
+		if !exists {
+			return
+		}
+		c.Status = "upgrade-failed"
+		c.UpgradePID = 0
+		cfg.AddCluster(clusterName, c)
+	})
+}
+
 func (m UpgradeFormModel) startUpgrade() tea.Cmd {
 	clusterName := m.clusterName
 	targetVersion := m.inputs[0].Value()
@@ -304,24 +382,38 @@ func (m UpgradeFormModel) startUpgrade() tea.Cmd {
 	fmt.Sscanf(m.inputs[4].Value(), "%d", &auditLogLevel)
 	imageTag := m.inputs[5].Value()
 	debug := m.debugEnabled
+	prime := m.primeEnabled
 
 	replicas := 1
 	fmt.Sscanf(replicasStr, "%d", &replicas)
 
 	return func() tea.Msg {
 		// Load the cluster and set status to "upgrading" in one locked
-		// transaction, capturing the cluster for the rest of the run.
+		// transaction, capturing the cluster for the rest of the run. If an
+		// upgrade is already running, refuse: two concurrent helm upgrades against
+		// the same release contend on Helm's per-release lock and can wedge it in
+		// pending-upgrade.
 		var cluster *config.ClusterConfig
+		var busy bool
+		pid := os.Getpid()
 		if err := config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
 			c, exists := cfg.GetCluster(clusterName)
 			if !exists {
 				return
 			}
+			if !canStartUpgrade(c.Status, c.UpgradePID, pid) {
+				busy = true
+				return
+			}
 			c.Status = "upgrading"
+			c.UpgradePID = pid
 			cfg.AddCluster(clusterName, c)
 			cluster = c
 		}); err != nil {
 			return upgradeFinishedMsg{err: err}
+		}
+		if busy {
+			return upgradeFinishedMsg{err: fmt.Errorf("an upgrade is already in progress for cluster %q", clusterName)}
 		}
 		if cluster == nil {
 			return upgradeFinishedMsg{err: fmt.Errorf("cluster %q not found", clusterName)}
@@ -342,7 +434,7 @@ func (m UpgradeFormModel) startUpgrade() tea.Cmd {
 		if cluster.Kubernetes.Distribution == "docker" {
 			// Docker Rancher on cloud: SSH in and run docker stop/rm/run
 			go runDockerUpgrade(clusterName, initIP, cluster.SSH.PrivateKeyPath, cluster.SSH.User,
-				targetVersion, cluster.Rancher.Prime, cluster.Rancher.BootstrapPassword, imageTag, customImage, agentImage, debug)
+				targetVersion, prime, cluster.Rancher.BootstrapPassword, imageTag, customImage, agentImage, debug)
 		} else {
 			// K8s cluster: upgrade via Ansible/Helm
 			go runUpgrade(clusterName, upgrade.UpgradeConfig{
@@ -354,7 +446,7 @@ func (m UpgradeFormModel) startUpgrade() tea.Cmd {
 				Hostname:          hostname,
 				RancherVersion:    targetVersion,
 				BootstrapPassword: cluster.Rancher.BootstrapPassword,
-				Prime:             cluster.Rancher.Prime,
+				Prime:             prime,
 				Replicas:          replicas,
 				AuditLog:          auditLog,
 				AuditLogLevel:     auditLogLevel,
@@ -391,7 +483,7 @@ func runUpgrade(clusterName string, cfg upgrade.UpgradeConfig) {
 	runner := upgrade.NewRunner(cfg)
 	if err := runner.Run(logFile); err != nil {
 		writeLog(fmt.Sprintf("ERROR: Upgrade failed: %v", err))
-		updateClusterStatus(clusterName, "upgrade-failed")
+		failUpgrade(clusterName)
 		if logFile != nil {
 			logFile.Close()
 		}
@@ -408,7 +500,9 @@ func runUpgrade(clusterName string, cfg upgrade.UpgradeConfig) {
 			cluster.Rancher.AuditLogLevel = cfg.AuditLogLevel
 			cluster.Rancher.ImageTag = cfg.ImageTag
 			cluster.Rancher.Debug = cfg.Debug
+			cluster.Rancher.Prime = cfg.Prime
 			cluster.Status = "running"
+			cluster.UpgradePID = 0
 			clustersConfig.AddCluster(clusterName, cluster)
 		}
 	})
@@ -433,20 +527,7 @@ func runDockerUpgrade(clusterName, initIP, sshKeyPath, sshUser, targetVersion st
 	}
 
 	// Build the new image reference. A Custom Image overrides everything.
-	fullImage := ""
-	if customImage != "" {
-		fullImage = customImage
-	} else {
-		image := "rancher/rancher"
-		if prime {
-			image = "registry.suse.com/rancher/rancher"
-		}
-		tag := "v" + targetVersion
-		if imageTag != "" {
-			tag = imageTag
-		}
-		fullImage = image + ":" + tag
-	}
+	fullImage := dockerUpgradeImage(customImage, prime, targetVersion, imageTag)
 
 	writeLog(fmt.Sprintf("=== Starting Docker Rancher upgrade for cluster: %s ===", clusterName))
 	writeLog(fmt.Sprintf("Target image: %s", fullImage))
@@ -486,7 +567,7 @@ func runDockerUpgrade(clusterName, initIP, sshKeyPath, sshUser, targetVersion st
 
 	if err := cmd.Run(); err != nil {
 		writeLog(fmt.Sprintf("ERROR: Upgrade failed: %v", err))
-		updateClusterStatus(clusterName, "upgrade-failed")
+		failUpgrade(clusterName)
 		if logFile != nil {
 			logFile.Close()
 		}
@@ -501,7 +582,9 @@ func runDockerUpgrade(clusterName, initIP, sshKeyPath, sshUser, targetVersion st
 			cluster.Rancher.Version = targetVersion
 			cluster.Rancher.ImageTag = imageTag
 			cluster.Rancher.Debug = debug
+			cluster.Rancher.Prime = prime
 			cluster.Status = "running"
+			cluster.UpgradePID = 0
 			clustersConfig.AddCluster(clusterName, cluster)
 		}
 	})

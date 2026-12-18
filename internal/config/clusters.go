@@ -61,6 +61,11 @@ type ClusterConfig struct {
 	InstanceDNS []string          `yaml:"instance_dns,omitempty"`
 	RancherURL  string            `yaml:"rancher_url,omitempty"`
 	LastError   string            `yaml:"last_error,omitempty"`
+	// UpgradePID is the OS process that owns an in-progress upgrade. It is set
+	// alongside Status="upgrading" and cleared when the upgrade ends, letting a
+	// restarted TUI tell a live upgrade from a status left behind by a process
+	// that exited mid-run (see canStartUpgrade).
+	UpgradePID int `yaml:"upgrade_pid,omitempty"`
 }
 
 // ProviderSection contains cloud provider configuration

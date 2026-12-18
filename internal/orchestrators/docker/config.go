@@ -2,6 +2,7 @@ package docker
 
 import (
 	"github.com/Felipalds/rancher-tui/internal/core"
+	"github.com/Felipalds/rancher-tui/internal/rancherimg"
 )
 
 // DockerRancherConfig holds Docker Rancher-specific configuration
@@ -13,6 +14,14 @@ type DockerRancherConfig struct {
 	Debug             bool
 	HostPort          string
 	InstallTasks      string
+}
+
+// PrimeImage returns the full Prime Rancher server image ref for the Docker
+// install path, edition- and version-aware (registry.suse.com/rancher/rancher
+// for <2.16, registry.rancher.com/rancher/rancher-server for >=2.16). Consumed by
+// the playbook template as the ansible var rancher_prime_image.
+func (c *DockerRancherConfig) PrimeImage() string {
+	return rancherimg.PrimeDockerImage(c.RancherVersion, c.ImageTag)
 }
 
 // FromMap populates DockerRancherConfig from a map
