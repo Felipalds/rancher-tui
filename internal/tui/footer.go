@@ -66,7 +66,7 @@ var (
 		),
 		Enter: key.NewBinding(
 			key.WithKeys("enter"),
-			key.WithHelp("enter", "logs"),
+			key.WithHelp("enter", "details · t logs"),
 		),
 		New: key.NewBinding(
 			key.WithKeys("n"),
@@ -408,6 +408,15 @@ func (f *FooterModel) SetHeight(height int) {
 	f.height = height
 }
 
+var clusterDetailKeys = keyMap{
+	Up:      key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
+	Down:    key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
+	Refresh: key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh")),
+	Back:    key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),
+	Help:    key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
+	Quit:    key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),
+}
+
 // ViewForState renders the footer with all keybindings for the current state.
 func (f FooterModel) ViewForState(state views.AppState) string {
 	return f.ViewForStateWithError(state, "")
@@ -450,6 +459,8 @@ func (f FooterModel) ViewForStateWithError(state views.AppState, errMsg string) 
 		km = upgradeFormKeys
 	case views.StateSavedClustersList:
 		km = savedClustersListKeys
+	case views.StateClusterDetails:
+		km = clusterDetailKeys
 	default:
 		km = clusterListKeys
 	}

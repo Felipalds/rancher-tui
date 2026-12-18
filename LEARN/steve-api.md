@@ -9,6 +9,9 @@
 Source of truth: [rancher/steve README](https://github.com/rancher/steve/blob/master/README.md)
 and [rancher/apiserver](https://github.com/rancher/apiserver) (the framework underneath).
 
+> **See also:** [`rancher-api-tiers.md`](./rancher-api-tiers.md) — why `/v1`/`/v2`/`/v3` don't
+> form a hierarchy, and Steve-vs-Norman at a glance.
+
 ---
 
 ## 1. Why Steve exists (and why we care)

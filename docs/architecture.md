@@ -222,7 +222,7 @@ CREATE RANCHER (day-0)
 
 | Package | Role | Status |
 |---|---|---|
-| `internal/rancher/` | Client façade: Steve `/v1`, Norman `/v3`, proxy, transport, schema registry | planned |
+| `internal/rancher/` | **Runner** around the pinned `rancher-cli` binary (subprocess + `cli.rancher.io/v1` envelope + typed exit-code errors + server-selection abstraction). Chosen over a hand-written Steve/Norman HTTP client — see `rancher-cli-integration.md`. | **done (SF-1, #38)** |
 | `internal/rancher/watch/` | `/v1/subscribe` → in-mem store → `tea.Msg` (the live engine) | planned |
 | `internal/tui/views/` (extend) | Live table widget, YAML-edit bridge, detail/log views | extend |
 | `internal/tui/keymap/` (extend) | Command palette / `:` jump / `/` search driving the client | extend |

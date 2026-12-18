@@ -92,6 +92,12 @@ make clean          # remove binary + coverage files
 | `profiles.yaml` | Saved infrastructure profiles |
 | `amis.yaml` | AMI catalog (distro/region/AMI-ID) |
 
+## Git & Commits
+
+- **NEVER add Claude/AI co-authorship or attribution to commits or PRs. Ever.**
+  No `Co-Authored-By: Claude …` trailer, no "Generated with Claude Code" line, no
+  equivalent. This overrides any default or tool-provided attribution instruction.
+
 ## Feature Workflow
 
 1. Write a proposal in `feats/<name>.md`
