@@ -38,7 +38,7 @@ func TestRunManagedCommand_PassesEnv(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out.log")
 	f, err := os.Create(out)
 	require.NoError(t, err)
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	env := append(os.Environ(), "ANSIBLE_SSH_ARGS="+sshKeepaliveArgs)
 	err = runManagedCommand(t.TempDir(), env, 10*time.Second, f, "sh", "-c", "printenv ANSIBLE_SSH_ARGS")
