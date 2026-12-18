@@ -105,19 +105,24 @@ func TestUpgradeForm_FocusLayoutConsistent(t *testing.T) {
 }
 
 func TestCanStartUpgrade(t *testing.T) {
+	const self = 4321
 	tests := []struct {
-		status string
-		want   bool
+		name     string
+		status   string
+		ownerPID int
+		want     bool
 	}{
-		{"running", true},
-		{"upgrade-failed", true},
-		{"", true},
-		{"created", true},
-		{"upgrading", false},
+		{"running", "running", 0, true},
+		{"upgrade-failed", "upgrade-failed", 0, true},
+		{"empty", "", 0, true},
+		{"created", "created", 0, true},
+		{"upgrading in this process is a live lock", "upgrading", self, false},
+		{"upgrading owned by an exited process is stale", "upgrading", 9999, true},
+		{"upgrading with no recorded owner is stale", "upgrading", 0, true},
 	}
 	for _, tt := range tests {
-		t.Run(tt.status, func(t *testing.T) {
-			assert.Equal(t, tt.want, canStartUpgrade(tt.status))
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, canStartUpgrade(tt.status, tt.ownerPID, self))
 		})
 	}
 }

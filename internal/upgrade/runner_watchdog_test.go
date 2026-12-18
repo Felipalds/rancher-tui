@@ -40,7 +40,7 @@ func TestRunManagedCommand_PassesEnv(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = f.Close() }()
 
-	env := append(os.Environ(), "ANSIBLE_SSH_ARGS="+sshKeepaliveArgs)
+	env := append(os.Environ(), sshArgsEnv())
 	err = runManagedCommand(t.TempDir(), env, 10*time.Second, f, "sh", "-c", "printenv ANSIBLE_SSH_ARGS")
 	require.NoError(t, err)
 
@@ -48,4 +48,24 @@ func TestRunManagedCommand_PassesEnv(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(b), "ServerAliveInterval=30")
 	assert.Contains(t, string(b), "ConnectTimeout=10")
+}
+
+// TestSSHArgsEnv_PreservesInherited proves keepalive is appended to an inherited
+// ANSIBLE_SSH_ARGS (e.g. a bastion ProxyJump) instead of replacing it.
+func TestSSHArgsEnv_PreservesInherited(t *testing.T) {
+	t.Setenv("ANSIBLE_SSH_ARGS", "-o ProxyJump=bastion.example.com")
+	got := sshArgsEnv()
+	assert.Equal(t, "ANSIBLE_SSH_ARGS=-o ProxyJump=bastion.example.com "+sshKeepaliveArgs, got)
+	assert.Contains(t, got, "ProxyJump=bastion.example.com")
+	assert.Contains(t, got, "ServerAliveInterval=30")
+}
+
+// TestSSHArgsEnv_DefaultWhenUnset falls back to ansible's own default args (so
+// connection multiplexing is not silently dropped) plus keepalive.
+func TestSSHArgsEnv_DefaultWhenUnset(t *testing.T) {
+	t.Setenv("ANSIBLE_SSH_ARGS", "")
+	got := sshArgsEnv()
+	assert.Equal(t, "ANSIBLE_SSH_ARGS="+defaultSSHArgs+" "+sshKeepaliveArgs, got)
+	assert.Contains(t, got, "ControlMaster=auto")
+	assert.Contains(t, got, "ServerAliveInterval=30")
 }

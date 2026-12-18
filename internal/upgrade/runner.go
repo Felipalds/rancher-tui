@@ -48,12 +48,29 @@ type UpgradeConfig struct {
 // rollout wait (10m) with margin, so it only fires on a genuinely stuck run.
 const defaultUpgradeTimeout = 30 * time.Minute
 
-// sshKeepaliveArgs are added to ANSIBLE_SSH_ARGS so a dead/stalled SSH connection
-// is torn down (and surfaces as an ansible error) instead of blocking forever —
-// the hang that left a cluster stuck in "upgrading". The ControlMaster/Persist
-// entries preserve ansible's default connection multiplexing.
-const sshKeepaliveArgs = "-o ControlMaster=auto -o ControlPersist=60s " +
-	"-o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ConnectTimeout=10"
+// sshKeepaliveArgs are the SSH options that tear down a dead/stalled connection
+// (so it surfaces as an ansible error) instead of blocking forever — the hang
+// that left a cluster stuck in "upgrading". They are *appended* to any inherited
+// ANSIBLE_SSH_ARGS (see sshArgsEnv), never a replacement.
+const sshKeepaliveArgs = "-o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ConnectTimeout=10"
+
+// defaultSSHArgs mirror ansible's own ANSIBLE_SSH_ARGS default (compression +
+// connection multiplexing). They are used only when nothing is inherited, so that
+// adding keepalive never silently drops ansible's default behavior.
+const defaultSSHArgs = "-C -o ControlMaster=auto -o ControlPersist=60s"
+
+// sshArgsEnv builds the ANSIBLE_SSH_ARGS entry to run ansible with: the inherited
+// value (or ansible's default when none is set) with the keepalive options
+// appended. Preserving the inherited value keeps a bastion configured via
+// ANSIBLE_SSH_ARGS (e.g. "-o ProxyJump=...") working, while still ensuring a dead
+// connection returns an error instead of hanging.
+func sshArgsEnv() string {
+	base := strings.TrimSpace(os.Getenv("ANSIBLE_SSH_ARGS"))
+	if base == "" {
+		base = defaultSSHArgs
+	}
+	return "ANSIBLE_SSH_ARGS=" + base + " " + sshKeepaliveArgs
+}
 
 // templateData is the struct passed to the Go text/template renderer.
 type templateData struct {
@@ -229,7 +246,7 @@ func (r *Runner) Run(logFile *os.File) error {
 	if timeout <= 0 {
 		timeout = defaultUpgradeTimeout
 	}
-	env := append(os.Environ(), "ANSIBLE_SSH_ARGS="+sshKeepaliveArgs)
+	env := append(os.Environ(), sshArgsEnv())
 	return runManagedCommand(workDir, env, timeout, logFile, "ansible-playbook", "-i", "hosts.ini", "upgrade.yml")
 }
 

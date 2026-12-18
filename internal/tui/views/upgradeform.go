@@ -337,12 +337,38 @@ func clusterReplicas(c *config.ClusterConfig) int {
 	return 1
 }
 
-// canStartUpgrade reports whether a new upgrade may begin for a cluster in the
-// given status. An upgrade already in progress must not be started again: two
-// concurrent `helm upgrade` runs against the same release contend on Helm's
-// per-release lock and can wedge the release in pending-upgrade.
-func canStartUpgrade(status string) bool {
-	return status != "upgrading"
+// canStartUpgrade reports whether a new upgrade may begin for a cluster whose
+// persisted status is status and whose recorded owner process is ownerPID, given
+// the running process currentPID.
+//
+// An upgrade already in progress must not be started again: two concurrent `helm
+// upgrade` runs against the same release contend on Helm's per-release lock and
+// can wedge it in pending-upgrade. But the runner executes in a goroutine, so an
+// "upgrading" status is a *live* lock only while its owner is this same process.
+// A status left behind by a TUI that exited mid-upgrade (the user pressed
+// q/Ctrl+C) names a process that is gone — and since config.yaml persists, that
+// stale status would otherwise block every future attempt forever. Treat an
+// "upgrading" owned by any other (or no) process as stale and allow the retry.
+func canStartUpgrade(status string, ownerPID, currentPID int) bool {
+	if status != "upgrading" {
+		return true
+	}
+	return ownerPID != currentPID
+}
+
+// failUpgrade marks a cluster's upgrade as failed and releases its upgrade
+// ownership, so the recorded owner PID never lingers in config.yaml once the run
+// has left the "upgrading" state.
+func failUpgrade(clusterName string) {
+	_ = config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
+		c, exists := cfg.GetCluster(clusterName)
+		if !exists {
+			return
+		}
+		c.Status = "upgrade-failed"
+		c.UpgradePID = 0
+		cfg.AddCluster(clusterName, c)
+	})
 }
 
 func (m UpgradeFormModel) startUpgrade() tea.Cmd {
@@ -369,16 +395,18 @@ func (m UpgradeFormModel) startUpgrade() tea.Cmd {
 		// pending-upgrade.
 		var cluster *config.ClusterConfig
 		var busy bool
+		pid := os.Getpid()
 		if err := config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
 			c, exists := cfg.GetCluster(clusterName)
 			if !exists {
 				return
 			}
-			if !canStartUpgrade(c.Status) {
+			if !canStartUpgrade(c.Status, c.UpgradePID, pid) {
 				busy = true
 				return
 			}
 			c.Status = "upgrading"
+			c.UpgradePID = pid
 			cfg.AddCluster(clusterName, c)
 			cluster = c
 		}); err != nil {
@@ -455,7 +483,7 @@ func runUpgrade(clusterName string, cfg upgrade.UpgradeConfig) {
 	runner := upgrade.NewRunner(cfg)
 	if err := runner.Run(logFile); err != nil {
 		writeLog(fmt.Sprintf("ERROR: Upgrade failed: %v", err))
-		updateClusterStatus(clusterName, "upgrade-failed")
+		failUpgrade(clusterName)
 		if logFile != nil {
 			logFile.Close()
 		}
@@ -474,6 +502,7 @@ func runUpgrade(clusterName string, cfg upgrade.UpgradeConfig) {
 			cluster.Rancher.Debug = cfg.Debug
 			cluster.Rancher.Prime = cfg.Prime
 			cluster.Status = "running"
+			cluster.UpgradePID = 0
 			clustersConfig.AddCluster(clusterName, cluster)
 		}
 	})
@@ -538,7 +567,7 @@ func runDockerUpgrade(clusterName, initIP, sshKeyPath, sshUser, targetVersion st
 
 	if err := cmd.Run(); err != nil {
 		writeLog(fmt.Sprintf("ERROR: Upgrade failed: %v", err))
-		updateClusterStatus(clusterName, "upgrade-failed")
+		failUpgrade(clusterName)
 		if logFile != nil {
 			logFile.Close()
 		}
@@ -555,6 +584,7 @@ func runDockerUpgrade(clusterName, initIP, sshKeyPath, sshUser, targetVersion st
 			cluster.Rancher.Debug = debug
 			cluster.Rancher.Prime = prime
 			cluster.Status = "running"
+			cluster.UpgradePID = 0
 			clustersConfig.AddCluster(clusterName, cluster)
 		}
 	})
