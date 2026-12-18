@@ -24,10 +24,6 @@
         --set bootstrapPassword={{.BootstrapPassword}}
         --set auditLog.enabled={{.AuditLog}}
         --set auditLog.level={{.AuditLogLevel}}
-        {{- if .RancherImage}}
-        --set rancherImage={{.RancherImage}}
-        {{- end}}
-        --set systemDefaultRegistry={{.Registry}}
         {{- if .ImageTag}}
         --set rancherImageTag={{.ImageTag}}
         {{- end}}

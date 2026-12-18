@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Felipalds/rancher-tui/internal/generator"
-	"github.com/Felipalds/rancher-tui/internal/rancherimg"
 )
 
 // UpgradeConfig holds all parameters needed to upgrade Rancher on a cluster.
@@ -88,13 +87,6 @@ type templateData struct {
 	Debug             bool
 	Kubeconfig        string
 	Kubectl           string
-
-	// Prime image/registry, edition- and version-aware (see internal/rancherimg).
-	// RancherImage is the deprecated --set rancherImage value, emitted only when
-	// non-empty (<2.16); >=2.16 leaves it blank so the chart's image.repository
-	// selects rancher-server. Registry is the systemDefaultRegistry to pin.
-	RancherImage string
-	Registry     string
 
 	// Custom-image upgrade path (populated when UpgradeConfig.CustomImage is set).
 	HasCustomImage  bool   // true when a custom image was supplied
@@ -187,8 +179,6 @@ func (r *Runner) templateData() templateData {
 		agentRef = deriveAgentImage(r.Config.CustomImage, r.Config.AgentImage)
 	}
 
-	rancherImage, registry := rancherimg.PrimeHelmImage(r.Config.RancherVersion)
-
 	return templateData{
 		InitIP:            r.Config.InitIP,
 		SSHUser:           r.Config.SSHUser,
@@ -204,9 +194,6 @@ func (r *Runner) templateData() templateData {
 		Debug:             r.Config.Debug,
 		Kubeconfig:        kubeconfig,
 		Kubectl:           kubectl,
-
-		RancherImage: rancherImage,
-		Registry:     registry,
 
 		HasCustomImage:  hasCustom,
 		CustomImageRepo: customRepo,

@@ -2,7 +2,6 @@ package k3s
 
 import (
 	"github.com/Felipalds/rancher-tui/internal/core"
-	"github.com/Felipalds/rancher-tui/internal/rancherimg"
 )
 
 // K3sConfig represents the configuration for K3s orchestrator
@@ -24,21 +23,6 @@ const (
 	defaultRancherVersion    = "2.10.2"
 	defaultBootstrapPassword = "admin"
 )
-
-// PrimeRancherImage returns the value for the deprecated --set rancherImage flag
-// in the Prime install path, or "" when it must be omitted (>=2.16). Consumed by
-// the playbook template as the ansible var rancher_image.
-func (c *K3sConfig) PrimeRancherImage() string {
-	img, _ := rancherimg.PrimeHelmImage(c.RancherVersion)
-	return img
-}
-
-// PrimeRegistry returns the systemDefaultRegistry for the Prime install path.
-// Consumed by the playbook template as the ansible var rancher_registry.
-func (c *K3sConfig) PrimeRegistry() string {
-	_, reg := rancherimg.PrimeHelmImage(c.RancherVersion)
-	return reg
-}
 
 // NewDefaultK3sConfig returns a K3sConfig with sensible defaults
 func NewDefaultK3sConfig() *K3sConfig {

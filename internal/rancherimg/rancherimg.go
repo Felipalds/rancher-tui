@@ -1,14 +1,14 @@
-// Package rancherimg centralizes the edition- and version-aware choice of the
-// Rancher server image and registry.
+// Package rancherimg centralizes the version-aware choice of the Rancher Prime
+// server image for the Docker (single-node) path, which has no Helm chart to
+// default the image name for it.
 //
-// Rancher Prime renamed the server image "rancher" -> "rancher-server" in 2.16
-// and moved Prime content to registry.rancher.com (the 2.16+ Helm chart defaults
-// image.repository to rancher/rancher-server and systemDefaultRegistry to
-// registry.rancher.com, and deprecated the rancherImage/rancherImageTag values).
-// Older Prime releases (<=2.15) continue to live at registry.suse.com/rancher/rancher.
-//
-// Keeping this logic in one leaf package (no other internal deps) lets every
-// install/upgrade path — rke2, k3s, docker, helm upgrade — agree on the mapping.
+// Rancher Prime renamed the server image "rancher" -> "rancher-server" in 2.16.
+// The Helm chart already encodes this per version in its own values.yaml
+// (image.repository is rancher/rancher below 2.16 and rancher/rancher-server at
+// 2.16+, and systemDefaultRegistry defaults to registry.rancher.com), so the
+// Helm install/upgrade paths pass no image/registry override and simply trust
+// the chart. Only the Docker path, which runs `docker run <image>` directly,
+// needs us to name the image — that is what PrimeDockerImage is for.
 package rancherimg
 
 import "strings"
@@ -63,24 +63,6 @@ func AtLeast(version string, major, minor int) bool {
 		return maj > major
 	}
 	return min >= minor
-}
-
-// PrimeHelmImage returns the Helm values for a Prime install/upgrade at the given
-// version:
-//
-//   - rancherImage: the value for the deprecated --set rancherImage flag, or ""
-//     when it must be omitted (>=2.16, where the chart's image.repository already
-//     selects rancher-server). Callers must only emit --set rancherImage when
-//     this is non-empty.
-//   - systemDefaultRegistry: the registry to pin via --set systemDefaultRegistry.
-//
-// <2.16 reproduces today's behavior byte-for-byte (registry.suse.com); >=2.16
-// targets the open Prime location (registry.rancher.com).
-func PrimeHelmImage(version string) (rancherImage, systemDefaultRegistry string) {
-	if AtLeast(version, 2, 16) {
-		return "", "registry.rancher.com"
-	}
-	return "registry.suse.com/rancher/rancher", "registry.suse.com"
 }
 
 // PrimeDockerImage returns the full Prime server image reference for the Docker
