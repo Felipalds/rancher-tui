@@ -1072,27 +1072,32 @@ type cloudClusterParams struct {
 	debugMode         bool
 }
 
-// toClusterConfig builds a deployable ClusterConfig from the params. The AWS keys
-// are injected by the caller — the live keys when deploying, and empty when
-// saving (saved clusters keep only a credential reference).
-func (p cloudClusterParams) toClusterConfig(accessKey, secretKey string) *config.ClusterConfig {
+// toClusterConfig builds a deployable ClusterConfig from the params. The AWS auth
+// keys (access/secret key or profile) are injected by the caller — the resolved
+// credential when deploying, and none when saving (saved clusters keep only a
+// credential reference).
+func (p cloudClusterParams) toClusterConfig(auth map[string]interface{}) *config.ClusterConfig {
+	providerConfig := map[string]interface{}{
+		"region":            p.region,
+		"instance_type":     p.instanceType,
+		"subnet_id":         p.subnet,
+		"security_group_id": p.securityGroup,
+		"distro":            p.osDistro,
+		"ami":               p.ami,
+	}
+	for k, v := range auth {
+		providerConfig[k] = v
+	}
+
 	kubernetesConfig := map[string]interface{}{config.VersionKeyFor(p.distro): p.version}
 	if p.cni != "" {
 		kubernetesConfig["cni"] = p.cni
 	}
+
 	return &config.ClusterConfig{
 		Provider: config.ProviderSection{
-			Type: strings.ToLower(p.provider),
-			Config: map[string]interface{}{
-				"region":            p.region,
-				"instance_type":     p.instanceType,
-				"subnet_id":         p.subnet,
-				"security_group_id": p.securityGroup,
-				"distro":            p.osDistro,
-				"ami":               p.ami,
-				"access_key":        accessKey,
-				"secret_key":        secretKey,
-			},
+			Type:   strings.ToLower(p.provider),
+			Config: providerConfig,
 		},
 		Kubernetes: config.KubernetesSection{
 			Distribution: strings.ToLower(p.distro),
@@ -1134,7 +1139,11 @@ func (m CreateFormModel) createCluster(p cloudClusterParams) tea.Cmd {
 			return clusterCreationErrorMsg{err: fmt.Errorf("credential not found: %w", err)}
 		}
 
-		cluster := p.toClusterConfig(awsCred.AccessKey, awsCred.SecretKey)
+		auth, err := awsCred.ProviderAuth()
+		if err != nil {
+			return clusterCreationErrorMsg{err: fmt.Errorf("credential %q: %w", p.credential, err)}
+		}
+		cluster := p.toClusterConfig(auth)
 		if err := config.Mutate("config.yaml", func(cfg *config.ClustersConfig) {
 			cfg.AddCluster(p.name, cluster)
 		}); err != nil {
@@ -1160,7 +1169,7 @@ func (m CreateFormModel) saveCluster(p cloudClusterParams) tea.Cmd {
 		if editingSavedName != "" && editingSavedName != p.name {
 			_ = saved.DeleteSavedCluster(editingSavedName)
 		}
-		saved.AddSavedCluster(p.name, p.credential, p.toClusterConfig("", ""))
+		saved.AddSavedCluster(p.name, p.credential, p.toClusterConfig(nil))
 		if err := saved.Save("saved-clusters.yaml"); err != nil {
 			return savedClusterSavedMsg{err: err}
 		}
@@ -1640,6 +1649,22 @@ func deployCluster(name string, clusterConfig *config.ClusterConfig) {
 	writeLog(fmt.Sprintf("Provider: %s", cfg.Provider))
 	writeLog(fmt.Sprintf("Orchestrator: %s", cfg.Orchestrator))
 	writeLog(fmt.Sprintf("Instance Count: %d", cfg.InstanceCount))
+
+	// Fail fast when the AWS profile has no usable session, before OpenTofu starts.
+	if profile, _ := cfg.ProviderConfig["profile"].(string); profile != "" {
+		region, _ := cfg.ProviderConfig["region"].(string)
+		writeLog(fmt.Sprintf("Checking AWS session for profile %q...", profile))
+		if err := preflight.CheckProfileSession(ctx, profile, region); err != nil {
+			if ctx.Err() != nil {
+				writeLog("Deployment aborted.")
+				updateClusterStatus(name, "aborted")
+				return
+			}
+			writeLog(fmt.Sprintf("ERROR: %v", err))
+			updateClusterStatus(name, "failed")
+			return
+		}
+	}
 
 	// Create build directory for this cluster
 	buildDir := filepath.Join("clusters", name)

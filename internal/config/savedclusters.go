@@ -130,9 +130,9 @@ func sanitizeForSave(cfg *ClusterConfig) *ClusterConfig {
 	clone.CreatedAt = time.Time{}
 	clone.UpdatedAt = time.Time{}
 
-	// Copy the provider config without the resolved credential secrets, which are
+	// Copy the provider config without the resolved credential auth, which is
 	// re-resolved from CredentialName at deploy time.
-	clone.Provider.Config = copyWithout(cfg.Provider.Config, "access_key", "secret_key")
+	clone.Provider.Config = copyWithout(cfg.Provider.Config, "access_key", "secret_key", "profile")
 	clone.Kubernetes.Config = copyMap(cfg.Kubernetes.Config)
 	return &clone
 }

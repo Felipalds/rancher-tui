@@ -80,8 +80,8 @@
     --namespace cattle-system
     --set hostname={{ rancher_hostname }}
     --set bootstrapPassword={{ bootstrap_password }}
-    --set rancherImage=registry.suse.com/rancher/rancher
-    --set systemDefaultRegistry=registry.suse.com
+    {% if rancher_image %}--set rancherImage={{ rancher_image }}{% endif %}
+    --set systemDefaultRegistry={{ rancher_registry }}
     --set replicas=1
     {% if rancher_image_tag %}--set rancherImageTag={{ rancher_image_tag }}{% endif %}
     --version {{ rancher_version }}

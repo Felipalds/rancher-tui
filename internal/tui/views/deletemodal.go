@@ -2,6 +2,7 @@ package views
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -159,8 +160,23 @@ func destroyCluster(name string) {
 		buildDir = filepath.Join("clusters", name)
 	}
 
-	// Destroy infrastructure with tofu
-	if _, err := os.Stat(buildDir); !os.IsNotExist(err) {
+	// Destroy infrastructure with tofu — but only when there is real Terraform
+	// state to destroy. A build directory can exist without any applied
+	// infrastructure: a create aborted while generating main.tf leaves a
+	// (possibly truncated) config and no terraform.tfstate. Running
+	// "tofu destroy" there only fails parsing the broken config, which is why
+	// such clusters got wedged in delete-failed with no way to remove them.
+	// With no state there is nothing to destroy, so skip straight to cleanup.
+	_, statErr := os.Stat(buildDir)
+	switch {
+	case os.IsNotExist(statErr):
+		writeLog("No build directory found, skipping infrastructure destruction")
+	case !hasTerraformState(buildDir):
+		writeLog("No Terraform state found; nothing to destroy, cleaning up build directory...")
+		if err := os.RemoveAll(buildDir); err != nil {
+			writeLog(fmt.Sprintf("Warning: failed to remove build directory: %v", err))
+		}
+	default:
 		writeLog("Destroying infrastructure with tofu destroy...")
 		cmd := exec.CommandContext(ctx, "tofu", "destroy", "-auto-approve", "-lock-timeout=120s")
 		cmd.Dir = buildDir
@@ -194,8 +210,6 @@ func destroyCluster(name string) {
 		if err := os.RemoveAll(buildDir); err != nil {
 			writeLog(fmt.Sprintf("Warning: failed to remove build directory: %v", err))
 		}
-	} else {
-		writeLog("No build directory found, skipping infrastructure destruction")
 	}
 
 	// Remove cluster from config
@@ -208,6 +222,33 @@ func destroyCluster(name string) {
 	if logFile != nil {
 		logFile.Close()
 	}
+}
+
+// terraformState captures the minimal shape of a terraform.tfstate file needed
+// to decide whether any managed resources exist.
+type terraformState struct {
+	Resources []json.RawMessage `json:"resources"`
+}
+
+// hasTerraformState reports whether buildDir holds Terraform/OpenTofu state that
+// describes at least one managed resource. A build directory with no
+// terraform.tfstate (a create aborted before "tofu apply") or an empty state
+// (an apply that created nothing) has nothing to destroy. If the state file is
+// present but cannot be read or parsed, it conservatively returns true so a
+// destroy is still attempted rather than risk orphaning real cloud resources.
+func hasTerraformState(buildDir string) bool {
+	data, err := os.ReadFile(filepath.Join(buildDir, "terraform.tfstate"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false
+		}
+		return true // present but unreadable: attempt destroy to be safe
+	}
+	var st terraformState
+	if err := json.Unmarshal(data, &st); err != nil {
+		return true // present but unparseable: attempt destroy to be safe
+	}
+	return len(st.Resources) > 0
 }
 
 // summarizeDestroyError produces a short, user-facing message from a tofu

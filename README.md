@@ -11,7 +11,7 @@ rancher-tui creates Kubernetes clusters (RKE2/K3s) with Rancher on AWS EC2, usin
 - **Saved clusters & quick start**: save a cluster definition and re-launch it later in a single action.
 - **Cluster management (live)**: connect to a cluster's Rancher and browse it and the downstream clusters it manages, using the Rancher CLI.
 - **Authentication**: connect to a Rancher the tool created without the web UI, using the stored bootstrap credential. Multiple Rancher servers are first-class, and tokens live in the OS keychain.
-- **Credentials**: store and reuse AWS access keys.
+- **Credentials**: store and reuse AWS access keys or an AWS CLI profile (SSO).
 - **Astronvim-style dashboard & nvim keybindings**: leader key (space), `j/k`, `gg/G`, `:` command and `/` search, which-key popup.
 - **RKE2 & K3s**: production-grade RKE2 or lightweight K3s.
 - **Infrastructure cleanup**: delete a cluster with full `tofu destroy` and config removal.
@@ -227,6 +227,7 @@ Tests use [testify](https://github.com/stretchr/testify) with table-driven patte
 
 ### OpenTofu Errors
 - Verify AWS credentials are valid
+- With an AWS profile, deploys check the session first (`aws sts get-caller-identity --profile <name>`). If it reports `has no valid session`, refresh the profile's credentials (for SSO: `aws sso login --profile <name>`) and retry. The check is skipped when the `aws` CLI is not installed.
 - Check subnet and security group exist in the specified region
 - Ensure IAM permissions include EC2 full access
 

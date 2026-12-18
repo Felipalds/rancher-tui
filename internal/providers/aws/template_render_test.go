@@ -37,6 +37,29 @@ func TestMainTF_DynamicAMILookup(t *testing.T) {
 	assert.NotContains(t, out, `data "aws_ami" "ubuntu"`)
 }
 
+func TestMainTF_SSOProfile(t *testing.T) {
+	cfg := &AWSConfig{}
+	cfg.FromMap(map[string]interface{}{"profile": "dev-sso", "region": "eu-west-1"})
+
+	out := renderMainTF(t, cfg)
+
+	assert.Contains(t, out, `profile    = "dev-sso"`)
+	assert.Contains(t, out, `region     = "eu-west-1"`)
+	assert.NotContains(t, out, "access_key")
+	assert.NotContains(t, out, "secret_key")
+}
+
+func TestMainTF_AccessKeys(t *testing.T) {
+	cfg := &AWSConfig{}
+	cfg.FromMap(map[string]interface{}{"access_key": "AKIA123", "secret_key": "secret"})
+
+	out := renderMainTF(t, cfg)
+
+	assert.Contains(t, out, `access_key = "AKIA123"`)
+	assert.Contains(t, out, `secret_key = "secret"`)
+	assert.NotContains(t, out, "profile")
+}
+
 func TestMainTF_AMIOverride(t *testing.T) {
 	cfg := &AWSConfig{}
 	cfg.FromMap(map[string]interface{}{"ami": "ami-0123456789"})
@@ -46,4 +69,19 @@ func TestMainTF_AMIOverride(t *testing.T) {
 	assert.NotContains(t, out, `data "aws_ami"`)
 	assert.Contains(t, out, `ami           = "ami-0123456789"`)
 	assert.Contains(t, out, "ignore_changes = [ami]")
+}
+
+func TestMainTF_ProfileIsEscapedHCL(t *testing.T) {
+	cases := map[string]string{
+		`dev"ops`: `"dev\"ops"`,
+		`c:\d`:    `"c:\\d"`,
+		`a${b}`:   `"a$${b}"`,
+		`x%{y}`:   `"x%%{y}"`,
+	}
+	for profile, want := range cases {
+		cfg := &AWSConfig{}
+		cfg.FromMap(map[string]interface{}{"profile": profile, "region": "eu-west-1"})
+		out := renderMainTF(t, cfg)
+		assert.Contains(t, out, "profile    = "+want+"\n", "profile %q", profile)
+	}
 }
