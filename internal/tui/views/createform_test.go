@@ -205,7 +205,7 @@ func TestCreateForm_CNIReachesClusterConfig(t *testing.T) {
 	assert.Empty(t, problem)
 	assert.Equal(t, "calico", p.cni)
 
-	cfg := p.toClusterConfig("", "")
+	cfg := p.toClusterConfig(nil)
 	assert.Equal(t, "calico", cfg.Kubernetes.Config["cni"])
 }
 
@@ -218,7 +218,7 @@ func TestCreateForm_CNIIgnoredForK3s(t *testing.T) {
 	assert.Empty(t, problem)
 	assert.Empty(t, p.cni)
 
-	cfg := p.toClusterConfig("", "")
+	cfg := p.toClusterConfig(nil)
 	_, ok := cfg.Kubernetes.Config["cni"]
 	assert.False(t, ok, "K3s must not carry a CNI key")
 }

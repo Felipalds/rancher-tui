@@ -2,14 +2,14 @@ package aws
 
 import (
 	"fmt"
+
+	"github.com/Felipalds/rancher-tui/internal/credentials"
 )
 
 // Validate validates AWS-specific configuration
 func Validate(config map[string]interface{}) error {
 	// Required fields
 	requiredFields := []string{
-		"access_key",
-		"secret_key",
 		"region",
 		"subnet_id",
 		"security_group_id",
@@ -19,6 +19,14 @@ func Validate(config map[string]interface{}) error {
 		if v, ok := config[field].(string); !ok || v == "" {
 			return fmt.Errorf("AWS config: '%s' is required", field)
 		}
+	}
+
+	// Authenticate with either an AWS CLI profile or an access key pair.
+	profile, _ := config["profile"].(string)
+	accessKey, _ := config["access_key"].(string)
+	secretKey, _ := config["secret_key"].(string)
+	if err := credentials.ValidateAuth(profile, accessKey, secretKey); err != nil {
+		return fmt.Errorf("AWS config: %w", err)
 	}
 
 	// Validate instance count if present
