@@ -56,3 +56,21 @@ func NewHTTPClient(caCert string, insecure bool) (*http.Client, error) {
 		Transport: &http.Transport{TLSClientConfig: cfg},
 	}, nil
 }
+
+// NewDoer builds a fully-configured Doer for one Rancher server: an HTTP client
+// and a matching TLS config (so one-shot calls and the watch websocket share the
+// same CA/insecure settings). caCert is inline PEM or a path; insecure skips
+// verification for self-signed servers. This is the single constructor the
+// connection manager uses per Rancher.
+func NewDoer(baseURL, token, caCert string, insecure bool) (*Doer, error) {
+	cfg, err := TLSConfig(caCert, insecure)
+	if err != nil {
+		return nil, err
+	}
+	return &Doer{
+		BaseURL: baseURL,
+		Token:   token,
+		HTTP:    &http.Client{Timeout: DefaultTimeout, Transport: &http.Transport{TLSClientConfig: cfg}},
+		TLS:     cfg,
+	}, nil
+}
