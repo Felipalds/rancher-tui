@@ -44,6 +44,14 @@ Two secondary bugs found while debugging were also fixed (see below).
 - `canStartUpgrade(status)`: block a second Apply while a cluster is `upgrading`, so two
   concurrent `helm upgrade` runs cannot wedge the release in `pending-upgrade`.
 
+### Prime toggle in the upgrade form
+- The upgrade form gains a **Prime** Yes/No select (focus 1, after Target Version),
+  pre-filled from the cluster's stored edition. Its value drives the upgrade (helm repo
+  `rancher-prime` vs `rancher-latest`, image/registry) instead of the fixed
+  `cluster.Rancher.Prime`, and is persisted on success. This enables the
+  community -> Prime switch at upgrade time (a real QA scenario) and matches the create form,
+  which already offers the choice.
+
 ### #5 Runner resilience
 - ssh keepalive via `ANSIBLE_SSH_ARGS` (`ServerAliveInterval`/`CountMax`/`ConnectTimeout`)
   so a dead connection surfaces as an ansible error (the existing error path then marks
