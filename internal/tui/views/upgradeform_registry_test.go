@@ -25,6 +25,45 @@ func TestUpgradeForm_PrimeDefaultsFromCluster(t *testing.T) {
 	assert.False(t, loadCluster(t, false).primeEnabled)
 }
 
+func TestClusterReplicas(t *testing.T) {
+	mk := func(count int, ips int) *config.ClusterConfig {
+		c := &config.ClusterConfig{}
+		c.Cluster.InstanceCount = count
+		for i := 0; i < ips; i++ {
+			c.InstanceIPs = append(c.InstanceIPs, "x")
+		}
+		return c
+	}
+	assert.Equal(t, 3, clusterReplicas(mk(3, 0)), "uses configured instance count")
+	assert.Equal(t, 2, clusterReplicas(mk(0, 2)), "falls back to number of instance IPs")
+	assert.Equal(t, 1, clusterReplicas(mk(0, 0)), "falls back to 1")
+	assert.Equal(t, 1, clusterReplicas(nil))
+}
+
+// TestUpgradeForm_AutofillFromCluster: every field stored on the created cluster
+// must be pre-filled in the upgrade form.
+func TestUpgradeForm_AutofillFromCluster(t *testing.T) {
+	cl := &config.ClusterConfig{}
+	cl.Rancher.Version = "2.15.5"
+	cl.Rancher.Prime = true
+	cl.Rancher.AuditLog = true
+	cl.Rancher.AuditLogLevel = 2
+	cl.Rancher.ImageTag = "v2.15.5-hotfix.1"
+	cl.Rancher.Debug = true
+	cl.Cluster.InstanceCount = 3
+
+	m := NewUpgradeFormModel()
+	m, _ = m.Update(upgradeClusterLoadedMsg{cluster: cl})
+
+	assert.Equal(t, "2.15.5", m.inputs[0].Value(), "version")
+	assert.True(t, m.primeEnabled, "prime")
+	assert.Equal(t, "3", m.inputs[3].Value(), "replicas from node count")
+	assert.True(t, m.auditLogEnabled, "audit log")
+	assert.Equal(t, "2", m.inputs[4].Value(), "audit log level")
+	assert.Equal(t, "v2.15.5-hotfix.1", m.inputs[5].Value(), "image tag")
+	assert.True(t, m.debugEnabled, "debug")
+}
+
 // TestUpgradeForm_PrimeToggle: left/right on the Prime field flips it, enabling a
 // community<->prime switch at upgrade time.
 func TestUpgradeForm_PrimeToggle(t *testing.T) {

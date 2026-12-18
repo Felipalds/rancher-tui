@@ -185,9 +185,9 @@ func (m UpgradeFormModel) Update(msg tea.Msg) (UpgradeFormModel, tea.Cmd) {
 		m.cluster = msg.cluster
 		m.primeEnabled = msg.cluster.Rancher.Prime
 		m.inputs[0].SetValue(msg.cluster.Rancher.Version)
-		m.inputs[1].SetValue("") // custom image: opt-in each upgrade
-		m.inputs[2].SetValue("") // agent image: opt-in
-		m.inputs[3].SetValue("1")
+		m.inputs[1].SetValue("") // custom image: not stored on the cluster, opt-in each upgrade
+		m.inputs[2].SetValue("") // agent image: not stored, opt-in
+		m.inputs[3].SetValue(fmt.Sprintf("%d", clusterReplicas(msg.cluster)))
 		m.inputs[4].SetValue("1")
 		m.auditLogEnabled = msg.cluster.Rancher.AuditLog
 		if msg.cluster.Rancher.AuditLogLevel > 0 {
@@ -319,6 +319,22 @@ func dockerUpgradeImage(customImage string, prime bool, targetVersion, imageTag 
 		tag = imageTag
 	}
 	return "rancher/rancher:" + tag
+}
+
+// clusterReplicas returns the Rancher replica count to pre-fill the upgrade form
+// with, derived from the cluster's node count (configured instance count, else the
+// number of known instance IPs), falling back to 1.
+func clusterReplicas(c *config.ClusterConfig) int {
+	if c == nil {
+		return 1
+	}
+	if n := c.Cluster.InstanceCount; n > 0 {
+		return n
+	}
+	if n := len(c.InstanceIPs); n > 0 {
+		return n
+	}
+	return 1
 }
 
 // canStartUpgrade reports whether a new upgrade may begin for a cluster in the
