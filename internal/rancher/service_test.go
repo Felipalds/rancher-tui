@@ -33,7 +33,7 @@ func fakeSteveServer(t *testing.T) *httptest.Server {
 			if err != nil {
 				return
 			}
-			defer conn.Close()
+			defer func() { _ = conn.Close() }()
 			var sub map[string]string
 			_ = conn.ReadJSON(&sub)
 			_ = conn.WriteJSON(map[string]any{

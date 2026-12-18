@@ -24,7 +24,7 @@ func TestWatchReceivesEvents(t *testing.T) {
 		if err != nil {
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		// read the subscribe frame the client sends
 		_ = conn.ReadJSON(&gotSub)
 		// stream a create then a remove
@@ -45,7 +45,7 @@ func TestWatchReceivesEvents(t *testing.T) {
 	c := New(&transport.Doer{BaseURL: srv.URL, Token: "t", HTTP: srv.Client()})
 	wr, err := c.Watch(context.Background(), "local")
 	require.NoError(t, err)
-	defer wr.Close()
+	defer func() { _ = wr.Close() }()
 
 	require.NoError(t, wr.Subscribe(TypePod, ""))
 
@@ -69,14 +69,14 @@ func TestWatchDownstreamClusterProxyPath(t *testing.T) {
 		if err != nil {
 			return
 		}
-		conn.Close()
+		_ = conn.Close()
 	}))
 	defer srv.Close()
 
 	c := New(&transport.Doer{BaseURL: srv.URL, HTTP: srv.Client()})
 	wr, err := c.Watch(context.Background(), "c-m-abcde")
 	require.NoError(t, err)
-	wr.Close()
+	_ = wr.Close()
 	assert.Equal(t, "/k8s/clusters/c-m-abcde/v1/subscribe", gotPath)
 }
 

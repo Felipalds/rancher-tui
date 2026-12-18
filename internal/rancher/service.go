@@ -65,7 +65,7 @@ func (s *Service) Watch(ctx context.Context, server, cluster, resourceType strin
 		return fmt.Errorf("opening watch on %s/%s: %w", server, cluster, err)
 	}
 	if err := watcher.Subscribe(resourceType, col.Revision); err != nil {
-		watcher.Close()
+		_ = watcher.Close()
 		return fmt.Errorf("subscribing to %s: %w", resourceType, err)
 	}
 
@@ -97,7 +97,7 @@ func (s *Service) StopWatch(k store.Key) {
 	delete(s.watches, k)
 	s.mu.Unlock()
 	if w != nil {
-		w.Close()
+		_ = w.Close()
 	}
 }
 
@@ -111,7 +111,7 @@ func (s *Service) StopAll() {
 	}
 	s.mu.Unlock()
 	for _, w := range ws {
-		w.Close()
+		_ = w.Close()
 	}
 }
 

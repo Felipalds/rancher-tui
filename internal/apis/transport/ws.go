@@ -30,7 +30,7 @@ func (d *Doer) Dial(ctx context.Context, path string, query url.Values) (*websoc
 
 	conn, resp, err := dialer.DialContext(ctx, endpoint, h)
 	if resp != nil && resp.Body != nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 	return conn, err
 }

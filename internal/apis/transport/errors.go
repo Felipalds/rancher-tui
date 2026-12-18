@@ -48,12 +48,6 @@ func IsNotFound(err error) bool { return statusIs(err, http.StatusNotFound) }
 // IsUnauthorized reports whether err is a 401 (bad or missing token).
 func IsUnauthorized(err error) bool { return statusIs(err, http.StatusUnauthorized) }
 
-// IsForbidden reports whether err is a 403 (RBAC denial).
-func IsForbidden(err error) bool { return statusIs(err, http.StatusForbidden) }
-
-// IsConflict reports whether err is a 409 (optimistic-lock / already-exists).
-func IsConflict(err error) bool { return statusIs(err, http.StatusConflict) }
-
 func statusIs(err error, status int) bool {
 	var e *APIError
 	return errors.As(err, &e) && e.Status == status
