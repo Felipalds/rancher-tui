@@ -225,9 +225,12 @@ func TestUpgradeTemplate_NoCustomImageUnchanged(t *testing.T) {
 	assert.NoError(t, err)
 	s := string(b)
 
-	assert.Contains(t, s, "registry.suse.com/rancher/rancher")
+	// Stock Prime upgrade: no custom-image wiring, and no forced image/registry
+	// (the chart decides image.repository and systemDefaultRegistry per version).
 	assert.NotContains(t, s, "ghcr.io")
 	assert.NotContains(t, s, "CATTLE_AGENT_IMAGE")
+	assert.NotContains(t, s, "--set rancherImage=")
+	assert.NotContains(t, s, "--set systemDefaultRegistry")
 }
 
 // renderUpgrade renders the upgrade playbook for cfg and returns its text.
@@ -241,35 +244,32 @@ func renderUpgrade(t *testing.T, cfg UpgradeConfig) string {
 	return string(b)
 }
 
-// TestUpgradeTemplate_PrimeKeepsSystemDefaultRegistry guards the fix for value
-// drift: helm upgrade without --reuse-values drops any value not re-set, so the
-// Prime upgrade must re-set systemDefaultRegistry=registry.suse.com (mirroring the
-// install) or downstream/agent/system-chart images silently fall back to the
-// wrong registry.
-func TestUpgradeTemplate_PrimeKeepsSystemDefaultRegistry(t *testing.T) {
-	s := renderUpgrade(t, UpgradeConfig{Distribution: "rke2", RancherVersion: "2.15.4", Prime: true, Replicas: 1})
-	assert.Contains(t, s, "--set systemDefaultRegistry=registry.suse.com",
-		"Prime upgrade must re-set systemDefaultRegistry so it isn't reset to the default registry")
+// The stock Prime upgrade must stay faithful to the chart for every version: it
+// must NOT force the image name or systemDefaultRegistry. The chart's own
+// values.yaml encodes image.repository (rancher vs rancher-server) and defaults
+// systemDefaultRegistry=registry.rancher.com per version; forcing registry.suse.com
+// was what broke upgrades to 2.16+ (the image moved to registry.rancher.com).
+func assertUpgradeNoForcedImageOrRegistry(t *testing.T, version string) {
+	t.Helper()
+	s := renderUpgrade(t, UpgradeConfig{Distribution: "rke2", RancherVersion: version, Prime: true, Replicas: 1})
+	assert.NotContains(t, s, "--set systemDefaultRegistry",
+		"Prime upgrade must not force systemDefaultRegistry; let the chart default")
+	assert.NotContains(t, s, "--set rancherImage=",
+		"Prime upgrade must not force rancherImage; let the chart's image.repository decide")
 }
 
-// TestUpgradeTemplate_PrimeBelow216 locks today's byte-level behavior for Prime
-// <2.16: the legacy rancherImage name and registry.suse.com are both emitted.
-func TestUpgradeTemplate_PrimeBelow216(t *testing.T) {
-	s := renderUpgrade(t, UpgradeConfig{Distribution: "rke2", RancherVersion: "2.15.5", Prime: true, Replicas: 1})
-	assert.Contains(t, s, "--set rancherImage=registry.suse.com/rancher/rancher")
-	assert.Contains(t, s, "--set systemDefaultRegistry=registry.suse.com")
+func TestUpgradeTemplate_PrimeBelow216_NoForcedRegistry(t *testing.T) {
+	assertUpgradeNoForcedImageOrRegistry(t, "2.15.5")
 }
 
-// TestUpgradeTemplate_PrimeAtLeast216 is the bug fix: for Prime >=2.16 the
-// deprecated rancherImage (old "rancher" name) must NOT be set — the chart's
-// image.repository selects rancher-server — and the registry must be the open
-// Prime location registry.rancher.com.
-func TestUpgradeTemplate_PrimeAtLeast216(t *testing.T) {
-	s := renderUpgrade(t, UpgradeConfig{Distribution: "rke2", RancherVersion: "2.16.1", Prime: true, Replicas: 1})
-	assert.NotContains(t, s, "--set rancherImage=registry.suse.com/rancher/rancher",
-		">=2.16 must not force the renamed-away rancher image")
-	assert.NotContains(t, s, "--set rancherImage=", ">=2.16 must omit the deprecated rancherImage entirely")
-	assert.Contains(t, s, "--set systemDefaultRegistry=registry.rancher.com")
+func TestUpgradeTemplate_PrimeAtLeast216_NoForcedRegistry(t *testing.T) {
+	assertUpgradeNoForcedImageOrRegistry(t, "2.16.1")
+}
+
+// The opt-in image tag override (hotfix builds) must still flow through.
+func TestUpgradeTemplate_PrimeImageTagStillFlows(t *testing.T) {
+	s := renderUpgrade(t, UpgradeConfig{Distribution: "rke2", RancherVersion: "2.16.1", Prime: true, Replicas: 1, ImageTag: "v2.16.1-ced9b19-head"})
+	assert.Contains(t, s, "--set rancherImageTag=v2.16.1-ced9b19-head")
 }
 
 // TestUpgradeTemplate_AtomicRollbackAllPaths guards the fix that a failed upgrade

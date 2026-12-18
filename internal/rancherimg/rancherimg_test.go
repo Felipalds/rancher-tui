@@ -34,28 +34,6 @@ func TestAtLeast(t *testing.T) {
 	}
 }
 
-func TestPrimeHelmImage(t *testing.T) {
-	tests := []struct {
-		name         string
-		version      string
-		wantImage    string
-		wantRegistry string
-	}{
-		{"2.15.5 keeps suse (byte-identical)", "2.15.5", "registry.suse.com/rancher/rancher", "registry.suse.com"},
-		{"2.14.4 keeps suse", "2.14.4", "registry.suse.com/rancher/rancher", "registry.suse.com"},
-		{"2.16.1 omits rancherImage, uses rancher.com", "2.16.1", "", "registry.rancher.com"},
-		{"2.16.0 omits rancherImage, uses rancher.com", "2.16.0", "", "registry.rancher.com"},
-		{"head build >=2.16", "2.16.1-ced9b19-head", "", "registry.rancher.com"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			img, reg := PrimeHelmImage(tt.version)
-			assert.Equal(t, tt.wantImage, img)
-			assert.Equal(t, tt.wantRegistry, reg)
-		})
-	}
-}
-
 func TestPrimeDockerImage(t *testing.T) {
 	tests := []struct {
 		name     string
