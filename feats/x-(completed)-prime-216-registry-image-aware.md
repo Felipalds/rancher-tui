@@ -61,6 +61,3 @@ Authenticated/gated registry pull-secret support (open location covers test/use 
 - `rke2`/`k3s`: `site.yml` render matrix (prime `<2.16`, prime `>=2.16`, `deploy=false`) + methods.
 - `docker`: `PrimeImage` + install render matrix.
 - `views`: `canStartUpgrade`, `dockerUpgradeImage`.
-
-Note: `internal/orchestrators/shared/templates/addons.yml.tmpl` is dead (no callers) and left
-unchanged to avoid introducing an undefined-var reference with no Go provider.
