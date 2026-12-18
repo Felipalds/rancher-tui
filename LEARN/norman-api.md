@@ -11,6 +11,9 @@ Sources: [rancher/norman](https://github.com/rancher/norman) ·
 [rancher/norman README](https://github.com/rancher/norman/blob/master/README.md) ·
 ["Who is Norman and why does he do so much work?"](https://support.tools/who-is-norman-and-why-does-he-do-so-much-work/)
 
+> **See also:** [`rancher-api-tiers.md`](./rancher-api-tiers.md) — why `/v1`/`/v2`/`/v3` don't
+> form a hierarchy, and Steve-vs-Norman at a glance.
+
 ---
 
 ## 1. What Norman is
